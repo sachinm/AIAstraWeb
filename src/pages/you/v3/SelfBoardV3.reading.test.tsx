@@ -133,9 +133,9 @@ describe('Self board v3, doc 70: the board reading line', () => {
       return b;
     };
     render(<SelfBoardV3 />);
-    expect(await screen.findByTestId('self-reading-line')).toHaveTextContent('Add at least five cards to start your reading.');
+    expect(await screen.findByTestId('self-reading-line')).toHaveTextContent('Select at least five cards to set up your dashboard.');
     fireEvent.click(screen.getByTestId('self-v3-chip-add'));
-    expect(await screen.findByTestId('picker-note')).toHaveTextContent(V3_WORDS.addFive);
+    expect(await screen.findByTestId('picker-note')).toHaveTextContent('Select at least five cards to set up your dashboard (4 chosen).');
   });
 });
 

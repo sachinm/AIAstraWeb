@@ -143,11 +143,16 @@ describe('Self board v3: the picker', () => {
     fireEvent.click(tile('year'));
     fireEvent.click(tile('body'));
     fireEvent.click(tile('mind'));
+    fireEvent.click(tile('stuck'));
+    // four cards are not enough to set up the dashboard, and the page says so
+    expect(screen.getByTestId('picker-done')).toBeDisabled();
+    expect(screen.getByTestId('picker-note')).toHaveTextContent('Select at least five cards to set up your dashboard (4 chosen).');
+    fireEvent.click(tile('drive'));
     fireEvent.click(screen.getByTestId('picker-done'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['year', 'body', 'mind'], sections: {} });
+    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['year', 'body', 'mind', 'stuck', 'drive'], sections: {} });
     await screen.findByTestId('self-v3-chips');
-    expect(chipTitles()).toEqual(['Your year', 'Body & energy', 'How you think']);
+    expect(chipTitles()).toEqual(['Your year', 'Body & energy', 'How you think', 'What’s weighing on you', 'Drive & ambition']);
   });
 
   it('a refused layout keeps the picker open and says so', async () => {
@@ -158,7 +163,7 @@ describe('Self board v3: the picker', () => {
     await screen.findByTestId('self-v3-picker');
     fireEvent.click(screen.getByTestId('picker-add-suggested'));
     fireEvent.click(screen.getByTestId('picker-done'));
-    expect(await screen.findByTestId('picker-error')).toHaveTextContent('Keep at least three cards.');
+    expect(await screen.findByTestId('picker-error')).toHaveTextContent('Keep at least five cards.');
     expect(screen.getByTestId('self-v3-picker')).toBeInTheDocument();
   });
 });
@@ -351,9 +356,9 @@ describe('Self board v3: the board', () => {
   });
 
   // server docs/dashboards/13 §4.3: on a phone Edit stays the chips edit mode (in the board sheet)
-  it('a phone: edit mode shows Done; move, remove (never below three), reset to suggested', async () => {
+  it('a phone: edit mode shows Done; move, remove (never below five), reset to suggested', async () => {
     Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true, writable: true });
-    withBoard((b) => (b.layout.cards = ['body', 'mind', 'stuck', 'year']));
+    withBoard((b) => (b.layout.cards = ['body', 'mind', 'stuck', 'year', 'drive', 'lagna']));
     render(<SelfBoardV3 />);
     const edit = async () => {
       fireEvent.click(await screen.findByTestId('self-phone-reading'));
@@ -366,7 +371,7 @@ describe('Self board v3: the board', () => {
     expect(screen.getByTestId('chip-remove-body')).toBeDisabled();
     fireEvent.click(screen.getByTestId('chips-done'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['mind', 'body', 'year'], sections: {} });
+    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['mind', 'body', 'year', 'drive', 'lagna'], sections: {} });
     await waitFor(() => expect(screen.queryByTestId('chips-done')).toBeNull());
     await edit();
     fireEvent.click(screen.getByTestId('chips-reset'));
@@ -377,20 +382,20 @@ describe('Self board v3: the board', () => {
 
   // server docs/dashboards/13 §4.3: on tablet and desktop "Cards" opens the chooser with the board's cards ticked, in order
   it('tablet and desktop: Cards opens the chooser with the board ticked; Done saves the order and the choice in one save', async () => {
-    withBoard((b) => (b.layout.cards = ['body', 'mind', 'stuck', 'year']));
+    withBoard((b) => (b.layout.cards = ['body', 'mind', 'stuck', 'year', 'drive', 'lagna']));
     render(<SelfBoardV3 />);
     await screen.findByTestId('self-v3-chips');
     expect(screen.getByTestId('self-v3-edit')).toHaveTextContent('Cards');
     fireEvent.click(screen.getByTestId('self-v3-edit'));
     await screen.findByTestId('self-v3-picker');
-    expect(ticked()).toHaveLength(4);
-    for (const id of ['body', 'mind', 'stuck', 'year']) expect(tile(id)).toHaveAttribute('aria-checked', 'true');
+    expect(ticked()).toHaveLength(6);
+    for (const id of ['body', 'mind', 'stuck', 'year', 'drive', 'lagna']) expect(tile(id)).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByTestId('chips-done')).toBeNull();
     fireEvent.click(screen.getByTestId('picker-tray-later-body'));
     fireEvent.click(tile('stuck'));
     fireEvent.click(screen.getByTestId('picker-done'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['mind', 'body', 'year'], sections: {} });
+    expect(puts()[0]!.body).toMatchObject({ template: 'seasons', cards: ['mind', 'body', 'year', 'drive', 'lagna'], sections: {} });
     await waitFor(() => expect(screen.queryByTestId('self-v3-picker')).toBeNull());
   });
 

@@ -112,7 +112,7 @@ export function boardBase(board: BoardId = 'self'): string {
   return board === 'self' ? '/api/self/v3' : `/api/board/${board}/v3`;
 }
 
-/** "Done" needs this many cards: three on Self, one on Love and Work (server CARDS_READ_MIN_AREA) */
+/** "Done" needs this many cards: five on Self, one on Love and Work (server CARDS_READ_MIN_AREA) */
 export function minCardsFor(board: BoardId = 'self'): number {
   return board === 'self' ? MIN_CARDS : 1;
 }
@@ -154,8 +154,8 @@ export const SELF_TEMPLATES: readonly SelfTemplateId[] = ['compact', 'seasons', 
 /** the templates the page offers today; the others are refused by PUT until they ship */
 export const SELF_TEMPLATES_LIVE: readonly SelfTemplateId[] = ['compact', 'seasons'];
 export const DEFAULT_TEMPLATE: SelfTemplateId = 'seasons';
-/** "Done" needs at least three cards */
-export const MIN_CARDS = 3;
+/** "Done" needs at least five cards on You: the reading starts at five (Sachin, 2026-12-26) */
+export const MIN_CARDS = 5;
 export const SUGGESTED_COUNT = 8;
 
 export interface SelfBoardLayout {
@@ -602,7 +602,7 @@ export type LayoutSaveResult = { ok: true; layout: SelfBoardLayoutView; queued: 
 
 export type CardReadResult = { ok: true; state: CardReadState } | { ok: false; status: number; error: CardReadError | 'failed' };
 
-/** the fewest cards that start the per-card reading (doc 70 §4.3 item 1); three and four still save */
+/** the fewest cards that start the per-card reading (doc 70 §4.3 item 1) */
 export const MIN_READING_CARDS = 5;
 
 /** the states a card is still being read in: the page polls while any card on the board has one */

@@ -9,11 +9,11 @@ import type { ShownFace } from './faces/FaceBody';
 
 export const V3_WORDS = {
   pickerTitle: 'Your cards',
-  pickerLead: 'Choose what you want to see about yourself. Eight to start. You can change them any time.',
+  pickerLead: 'Select at least five cards to set up your dashboard. Eight is a good start. You can change them any time.',
   suggested: 'Suggested for you',
   addSuggested: 'Add the suggested cards',
   moreThanEight: 'Eight is comfortable. More is fine.',
-  needThree: (n: number) => `Pick at least three cards (${n} chosen).`,
+  needThree: (n: number) => `Select at least five cards to set up your dashboard (${n} chosen).`,
   chosenCount: (n: number) => `${n} chosen`,
   done: 'Done',
   cancel: 'Cancel',
@@ -26,7 +26,7 @@ export const V3_WORDS = {
   removeCard: (title: string) => `Remove ${title}`,
   moveLeft: (title: string) => `Move ${title} left`,
   moveRight: (title: string) => `Move ${title} right`,
-  editHint: 'Drag a chip to move it, or use the arrows. Keep at least three.',
+  editHint: 'Drag a chip to move it, or use the arrows. Keep at least five.',
   ofCount: (i: number, n: number) => `${i} of ${n}`,
   template: 'Layout',
   yourYear: 'Your year',
@@ -76,7 +76,7 @@ export const V3_WORDS = {
   /** the day's build is still running and no card is being written yet: its own stage, in plain words */
   stagePreparing: (step: string) => `Preparing today's reading · ${step}`,
   chartPreparing: 'Your chart is still being prepared. Back in a few minutes.',
-  addFive: 'Add at least five cards to start your reading.',
+  addFive: 'Select at least five cards to set up your dashboard.',
   comingSoon: 'Coming soon',
   needOne: 'Pick at least one card.',
   boardPickerLead: 'Choose what you want to see. Your starters are ticked. You can change them any time.',
@@ -172,7 +172,7 @@ export const SECTION_WORD: Record<SelfSectionId, string> = {
 };
 
 export const LAYOUT_ERROR_WORD: Record<string, string> = {
-  too_few_cards: 'Keep at least three cards.',
+  too_few_cards: 'Keep at least five cards.',
   template_not_live: 'That layout is not ready yet.',
   card_not_offered: 'One of those cards is not offered yet.',
   fixed_section_off: '"In a line" and "Your year" always stay on.',

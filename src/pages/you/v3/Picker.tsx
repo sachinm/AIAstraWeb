@@ -2,7 +2,7 @@
  * The Self card picker (server docs/reading-engine/68 §4.1, 71 §4.2). Opens on the first visit (`layout.chosen` false)
  * and from the `+` chip. The shared designed picker (src/components/boardCards) with Self's rules: suggested cards carry
  * a mark but are never ticked for the person; one button ticks them in one tap; unavailable cards are greyed with the
- * reason. Done needs at least three cards; past eight the page says so, kindly. Self sets each card's options on the
+ * reason. Done needs at least five cards; past eight the page says so, kindly. Self sets each card's options on the
  * card itself, so this picker does not show them.
  */
 import BoardCardPicker from '../../../components/boardCards/BoardCardPicker';
@@ -45,7 +45,7 @@ export default function Picker({
   onDone: (cards: SelfCardId[]) => void;
   /** absent on a first visit: there is nothing to go back to */
   onCancel?: () => void;
-  /** the per-card reading is on: under five cards the board saves but is not read (doc 70 §4.3 item 1) */
+  /** the per-card reading is on: under five cards the board is not read (doc 70 §4.3 item 1) */
   readingOn?: boolean;
   /** tablet and desktop (server docs/dashboards/13 §4.3): the tray's cards can be put in order; Done returns that order */
   reorder?: boolean;

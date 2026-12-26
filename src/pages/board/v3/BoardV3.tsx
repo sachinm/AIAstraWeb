@@ -1376,7 +1376,7 @@ function Board({
               trailing={
                 <button
                   type="button"
-                  disabled={refreshPaused() && !firstReadable}
+                  disabled={refreshPaused() && !firstReadable && !fewForReading}
                   onClick={() => {
                     setStripOpen(false);
                     setReadingOpen(true);
@@ -1387,7 +1387,7 @@ function Board({
                   data-testid="self-phone-reading"
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  {readingNeedsLook && !(refreshPaused() && !firstReadable) && <span className="absolute right-1 top-1.5 h-2 w-2 rounded-full bg-teal-300" />}
+                  {(fewForReading || (readingNeedsLook && !(refreshPaused() && !firstReadable))) && <span className="absolute right-1 top-1.5 h-2 w-2 rounded-full bg-teal-300" />}
                 </button>
               }
             />
