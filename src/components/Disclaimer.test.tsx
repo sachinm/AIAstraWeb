@@ -34,8 +34,9 @@ describe('Disclaimer', () => {
     expect(screen.getByText(/For education and entertainment only, not advice/)).toBeInTheDocument();
     expect(screen.getByText(/© 2026 AdAstra AI/)).toBeInTheDocument();
   });
-  it('is left to the chat page itself on the chat route (shown under the input there)', () => {
+  it('appears in the anchored dashboard footer on the chat route as well', () => {
     renderAt('/dashboard/chat');
-    expect(screen.queryByText(/For education and entertainment only, not advice/)).not.toBeInTheDocument();
+    expect(screen.getByText(/For education and entertainment only, not advice/)).toBeInTheDocument();
+    expect(screen.getByText(/© 2026 AdAstra AI/)).toBeInTheDocument();
   });
 });

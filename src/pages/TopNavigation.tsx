@@ -91,7 +91,7 @@ const TopNavigation: React.FC<TopNavigationProps> = ({ user, onLogout, errorMess
                 Happy Hour(s)
               </NavLink>
             )}
-            <div data-chat-header-slot className="flex min-w-0 items-center" />
+            <div data-chat-header-slot className="hidden min-w-0 items-center sm:flex" />
             {/* a phone: the questions left ride on the General Reading bubble instead of the ring */}
             <div className="hidden md:block" data-testid="header-usage-ring-slot">
               <UsageRing />

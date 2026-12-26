@@ -1,21 +1,14 @@
 /**
- * Where a signed-in person lands (the You board), with General Reading popped up over it (Sachin, 2026-12-26): closing it
- * leaves them on the dashboards. Opening the You board costs nothing by itself: the server makes the first reading only
- * once five cards are chosen.
+ * Where a signed-in person lands: General Reading (/dashboard/chat).
  */
-export const SIGNED_IN_HOME = '/dashboard/you';
+export const SIGNED_IN_HOME = '/dashboard/chat';
 
 /** set once the pop-up has opened in this browser tab, so moving around the app does not bring it back */
 const SHOWN = 'aiastra.generalReading.shown';
 
-/** True when General Reading should open by itself: a signed-in board page, not yet shown since this tab or sign-in. */
-export function generalReadingDue(pathname: string): boolean {
-  if (!pathname.startsWith('/dashboard') || pathname.replace(/\/+$/, '').endsWith('/chat')) return false;
-  try {
-    return window.sessionStorage.getItem(SHOWN) !== '1';
-  } catch {
-    return false;
-  }
+/** General Reading is now the default route (/dashboard/chat) rather than an auto-opened modal. */
+export function generalReadingDue(_pathname: string): boolean {
+  return false;
 }
 
 export function markGeneralReadingShown(): void {
