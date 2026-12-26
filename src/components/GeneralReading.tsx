@@ -9,6 +9,7 @@ import ChatSection from '../pages/chat-interface/ChatSection';
 import type { User } from '../App';
 import { track } from '../lib/events';
 import { NoLeftRail } from './SideNav';
+import { generalReadingDue, markGeneralReadingShown } from '../lib/landing';
 
 const Ctx = createContext<{ open: () => void } | null>(null);
 
@@ -23,7 +24,11 @@ export function useGeneralReadingIfAvailable(): (() => void) | null {
 }
 
 export function GeneralReadingProvider({ user, children }: { user: User; children: ReactNode }) {
-  const [isOpen, setOpen] = useState(false);
+  // pops up by itself once after sign-in (and once per tab); the X or Escape leaves the person on the board underneath
+  const [isOpen, setOpen] = useState(() => generalReadingDue(window.location.pathname));
+  useEffect(() => {
+    if (isOpen) markGeneralReadingShown();
+  }, [isOpen]);
   const open = useCallback(() => {
     track('board_open', 'header', 'general_reading');
     setOpen(true);

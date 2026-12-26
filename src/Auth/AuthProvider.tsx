@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { User } from '../App';
 import { touchActivity } from './sessionIdle';
 import { readStoredUser, writeStoredUser } from './storedUser';
-import { SIGNED_IN_HOME } from '../lib/landing';
+import { SIGNED_IN_HOME, resetGeneralReading } from '../lib/landing';
 
 interface AuthProviderProps {
   children: React.ReactNode;
@@ -42,6 +42,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     }
     setIsAuthenticated(true);
     touchActivity();
+    resetGeneralReading();
     navigate(SIGNED_IN_HOME, { replace: true });
   };
 
@@ -51,6 +52,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     writeStoredUser(userData);
     localStorage.setItem('isAuthenticated', 'true');
     touchActivity();
+    resetGeneralReading();
     navigate(SIGNED_IN_HOME, { replace: true });
   };
 
