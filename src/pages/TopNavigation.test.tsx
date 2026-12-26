@@ -102,6 +102,8 @@ describe('the phone header', () => {
     unmount();
     mount('/dashboard/chat');
     expect(screen.getByTestId('header-menu-button')).toBeInTheDocument();
+    const chatSlot = screen.getByTestId('header-row').querySelector('[data-chat-header-slot]');
+    expect(chatSlot?.className).toMatch(/\bhidden\b.*\bsm:flex\b/);
   });
 
   it('Messages is the same inbox filtered to AdAstra’s messages, with no poll or count of its own', async () => {
