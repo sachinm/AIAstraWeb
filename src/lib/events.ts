@@ -11,6 +11,7 @@ export type EventName =
   | 'page_view'
   | 'tab_select'
   | 'view_select'
+  | 'ask_send'
   | 'week_select'
   | 'scenario_add'
   | 'scenario_remove'

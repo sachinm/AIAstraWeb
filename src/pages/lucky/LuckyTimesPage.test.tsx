@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { act, fireEvent, render as renderRaw, screen, waitFor, within } from '@testing-library/react';
 import LuckyTimesPage from './LuckyTimesPage';
-import { BANNED_ON_BOARD } from './words';
+import fixture from './panchang.fixture.json';
 import * as events from '../../lib/events';
 
 const CATALOG = [
   { area: 'work', label: 'Work', scenarios: [{ id: 'work.sign_contract', label: 'Sign a contract', ask: null }, { id: 'work.hard_talk_boss', label: 'A hard talk with the boss', ask: 'who' }] },
   { area: 'love', label: 'Love', scenarios: [{ id: 'love.first_date', label: 'A first date', ask: 'relationship' }] },
 ];
+
+const render = (ui: JSX.Element) => renderRaw(<MemoryRouter>{ui}</MemoryRouter>);
+/** Opens the plans screen. */
+const plans = async () => fireEvent.click(await screen.findByRole('tab', { name: /Sankalpa/ }));
+let askReply: Record<string, unknown> = {};
 
 /** The window every layer shows; a test may swap it (the default is the older server's plain-key shape). */
 let windowOverride: Record<string, unknown> | null = null;
@@ -50,6 +56,8 @@ beforeEach(() => {
   windowOverride = null;
   limbs = {};
   localStorage.setItem('token', 't');
+  localStorage.setItem('happy.clock', '24');
+  askReply = { say: 'No. 12:30 pm tomorrow falls in Rahu Kaal.', context: { act: 'work.sign_contract' }, show: { view: 'aaj', date: '2026-12-28' } };
   state = { place: null, picks: [] };
   calls = [];
   events._reset();
@@ -61,7 +69,18 @@ beforeEach(() => {
       calls.push({ method, url, body });
       const json = (s: number, j?: unknown) => new Response(j === undefined ? null : JSON.stringify(j), { status: s });
       if (url.endsWith('/api/lucky/setup')) return json(200, { place: state.place, places: [{ key: 'sanjose', name: 'San Jose, US' }, { key: 'pune', name: 'Pune, IN' }], scenarios: CATALOG, picks: state.picks });
+      if (url.includes('/api/lucky/day')) {
+        const d = new URL(url, 'http://x').searchParams.get('date') ?? '2026-12-27';
+        const hit = (fixture.days as Record<string, unknown>)[d];
+        return hit ? json(200, hit) : json(503, { error: 'not_ready' });
+      }
+      if (url.includes('/api/lucky/month')) return json(200, fixture.months.find((m) => m.from === (new URL(url, 'http://x').searchParams.get('from') ?? '2026-12-27')));
+      if (url.endsWith('/api/lucky/ask')) return json(200, askReply);
       if (url.endsWith('/api/lucky/place')) {
+        if (body.lat !== undefined) {
+          state.place = 'geo';
+          return json(200, { place: 'Near San Jose' });
+        }
         state.place = body.place;
         return json(204);
       }
@@ -92,27 +111,22 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function boardText(): string {
-  const page = screen.getByTestId('lucky-page');
-  const clone = page.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('[data-testid="why-sheet"]').forEach((n) => n.remove());
-  return clone.textContent?.toLowerCase() ?? '';
-}
-
 describe('Lucky times page', () => {
-  it('asks for a place first, then shows only the Add prompt', async () => {
+  it('asks where the person is first; a city by name works', async () => {
     render(<LuckyTimesPage />);
     expect(await screen.findByRole('dialog', { name: 'Where are you?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'San Jose' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByText('What are you planning?')).toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Today' })).not.toBeInTheDocument();
-    expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/api/lucky/place'))).toBe(true);
+    expect(screen.queryByTestId('ask-bar')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Find a city'), { target: { value: 'pun' } });
+    expect(screen.queryByRole('button', { name: 'San Jose' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pune' }));
+    expect(await screen.findByTestId('hindu-date')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ place: 'pune' });
   });
 
   it('the Add menu lists only the catalog, grouped by area; adding shows the chip and its layer', async () => {
     state.place = 'sanjose';
     render(<LuckyTimesPage />);
+    await plans();
     fireEvent.click(await screen.findByRole('button', { name: /Add a plan/ }));
     const menu = screen.getByRole('menu', { name: 'Add a plan' });
     expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
@@ -125,6 +139,7 @@ describe('Lucky times page', () => {
   it('asks the one situation question before a scenario that needs it, and remembers it', async () => {
     state.place = 'sanjose';
     render(<LuckyTimesPage />);
+    await plans();
     fireEvent.click(await screen.findByRole('button', { name: /Add a plan/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'A hard talk with the boss' }));
     const ask = await screen.findByTestId('ask-card');
@@ -138,9 +153,9 @@ describe('Lucky times page', () => {
     state.place = 'sanjose';
     state.picks = [{ scenario: 'work.sign_contract', shown: true, answers: {} }, { scenario: 'love.first_date', shown: true, answers: { relationship: 'single' } }];
     render(<LuckyTimesPage />);
+    await plans();
     fireEvent.click(await screen.findByRole('tab', { name: 'Calendar' }));
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Today', 'Calendar', 'Last week', 'This week', 'Next week']);
-    expect(screen.queryByText(/month/i)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('tablist', { name: 'Week' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Last week', 'This week', 'Next week']);
     await screen.findByTestId('day-2026-11-05');
     expect(screen.getAllByRole('button', { name: /^Sign a contract \d/ }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Sign a contract', pressed: true }));
@@ -149,28 +164,29 @@ describe('Lucky times page', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'A first date', pressed: true })).not.toBeInTheDocument());
   });
 
-  it('opens Why with the traditional names only there, and the board shows no banned words or place text', async () => {
+  it('leads with the traditional names on a plan and in Why', async () => {
     state.place = 'sanjose';
     state.picks = [{ scenario: 'work.sign_contract', shown: true, answers: {} }];
     render(<LuckyTimesPage />);
+    await plans();
     const card = await screen.findByTestId('today-work.sign_contract');
-    for (const w of BANNED_ON_BOARD) expect(boardText()).not.toContain(w);
-    expect(boardText()).not.toContain('san jose');
+    expect(card).toHaveTextContent('Abhijit Muhurta, Jupiter hora');
+    expect(screen.getByTestId('now-card')).toHaveTextContent('Rahu Kaal');
     fireEvent.click(within(card).getByRole('button', { name: /11:30/ }));
     const sheet = await screen.findByTestId('why-sheet');
     expect(sheet).toHaveTextContent('Abhijit muhurta');
     expect(sheet).toHaveTextContent('Jupiter hora');
   });
 
-  it('groups Why under "For everyone" and "For you", names the yoga and karana only there', async () => {
+  it('groups Why under "For everyone" and "For you"', async () => {
     const keys = ['abhijit', 'hora:Jupiter', 'yoga:Siddhi', 'karana:Taitila', 'personal:tara_good', 'personal:hora_benefic'];
     windowOverride = { from: 690, to: 731, score: 9, reasons: keys.map((key) => ({ key, scope: key.startsWith('personal:') ? 'personal' : 'general' })), reasonKeys: keys };
     limbs = { yoga: { name: 'Siddhi', endHour: 15.65 }, karana: { name: 'Taitila', endHour: 21 } };
     state.place = 'sanjose';
     state.picks = [{ scenario: 'work.sign_contract', shown: true, answers: {} }];
     render(<LuckyTimesPage />);
+    await plans();
     const card = await screen.findByTestId('today-work.sign_contract');
-    for (const w of [...BANNED_ON_BOARD, 'yoga', 'karana', 'siddhi', 'taitila', 'benefic']) expect(boardText()).not.toContain(w);
     expect(card).toHaveTextContent('an easy flow');
     fireEvent.click(within(card).getByRole('button', { name: /11:30/ }));
     const general = await screen.findByTestId('why-general');
@@ -191,6 +207,7 @@ describe('Lucky times page', () => {
     state.place = 'sanjose';
     state.picks = [{ scenario: 'work.sign_contract', shown: true, answers: {} }];
     render(<LuckyTimesPage />);
+    await plans();
     const card = await screen.findByTestId('today-work.sign_contract');
     fireEvent.click(within(card).getByRole('button', { name: /11:30/ }));
     expect(await screen.findByTestId('why-general')).toHaveTextContent('Overlaps Abhijit muhurta');
@@ -200,6 +217,7 @@ describe('Lucky times page', () => {
   it('logs what the person clicks', async () => {
     state.place = 'sanjose';
     render(<LuckyTimesPage />);
+    await plans();
     fireEvent.click(await screen.findByRole('button', { name: /Add a plan/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign a contract' }));
     await screen.findByTestId('today-work.sign_contract');
