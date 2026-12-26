@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Plus, MessageCircle, X, Pin, PinOff } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Plus, MessageCircle, PanelRightOpen, X, Pin, PinOff } from 'lucide-react';
 import type { SidebarChatRow } from './chatThreadUtils';
 import { CATEGORY_LABELS, CATEGORY_ORDER } from './categories';
 
@@ -9,6 +9,7 @@ interface ChatSidebarProps {
   onChatSelect: (chatId: string) => void;
   onNewChat: () => void;
   onClose: () => void;
+  onOpenInfoPanel?: () => void;
   chatListDisabled?: boolean;
   /** pin or unpin a thread at the top of the list */
   onTogglePin?: (chatId: string, pinned: boolean) => void;
@@ -22,6 +23,7 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({
   onChatSelect,
   onNewChat,
   onClose,
+  onOpenInfoPanel,
   chatListDisabled = false,
   onTogglePin,
   variant = 'panel',
@@ -74,6 +76,17 @@ const ChatSidebar: React.FC<ChatSidebarProps> = ({
           <Plus className={rail ? 'w-4 h-4 shrink-0' : 'w-5 h-5'} />
           <span className="truncate">New Chat</span>
         </button>
+        {onOpenInfoPanel && (
+          <button
+            type="button"
+            onClick={onOpenInfoPanel}
+            data-testid="conversations-info-panel"
+            className="mt-1.5 flex w-full items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-2.5 py-2 text-xs font-medium text-white/85 hover:bg-white/10 hover:text-white md:hidden"
+          >
+            <PanelRightOpen className="h-4 w-4 shrink-0 text-purple-300" aria-hidden="true" />
+            <span className="truncate">Info panel</span>
+          </button>
+        )}
       </div>
 
       {/* Chat List */}

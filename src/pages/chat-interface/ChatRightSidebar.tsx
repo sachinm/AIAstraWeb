@@ -157,7 +157,7 @@ const ChatRightSidebar: React.FC<ChatRightSidebarProps> = ({ isOpen, onOpenChang
                 <button
                   type="button"
                   onClick={handleToggle}
-                  className="hidden rounded-lg bg-white/10 p-2 text-white transition hover:bg-white/20 md:block"
+                  className="rounded-lg bg-white/10 p-2 text-white transition hover:bg-white/20"
                   aria-label="Collapse right sidebar"
                 >
                   <PanelRightOpen className="h-4 w-4" />
