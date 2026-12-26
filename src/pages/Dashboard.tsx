@@ -55,7 +55,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           <Outlet />
         </main>
       </div>
-      <footer className="glass-bar flex shrink-0 items-center justify-center gap-x-1.5 overflow-hidden whitespace-nowrap border-t border-white/10 px-3 py-0.5 text-center text-[11px] leading-4 text-gray-500 md:flex-wrap md:gap-x-2 md:gap-y-0.5 md:whitespace-normal md:px-4 md:py-2 md:leading-5" data-test-id="dashboard-footer">
+      <footer className="glass-bar flex shrink-0 items-center justify-center gap-x-1.5 overflow-hidden whitespace-nowrap border-t border-white/10 px-3 pt-0.5 pb-[max(0.125rem,env(safe-area-inset-bottom))] text-center text-[11px] leading-4 text-gray-500 md:flex-wrap md:gap-x-2 md:gap-y-0.5 md:whitespace-normal md:px-4 md:py-2 md:leading-5" data-test-id="dashboard-footer">
         {/* one row (Sachin, 2026-11-05): the disclaimer in a sentence, the copyright, Terms and Privacy. Below 768 px a
             sliver about 26 px tall (Sachin, 2026-11-10): the short disclaimer, Terms and Privacy on one line. */}
         <span data-test-id="disclaimer" className="hidden md:inline">For education and entertainment only, not advice. You are responsible for your decisions.</span>

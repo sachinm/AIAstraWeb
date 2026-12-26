@@ -67,10 +67,11 @@ describe('the phone header', () => {
     // the name in full, never truncated or shrunk away
     const name = screen.getByTestId('header-brand-name');
     expect(name).toHaveTextContent(PHONE_BRAND);
-    expect(PHONE_BRAND).toBe('AdAstraAI');
+    expect(PHONE_BRAND).toBe('AdAstra AI');
     expect(name.className).toMatch(/shrink-0/);
     expect(name.className).toMatch(/whitespace-nowrap/);
     expect(name.className).not.toMatch(/truncate/);
+    expect(row.querySelector('[data-test-id="header-mobile-tagline"]')).toHaveTextContent('Lifestyle Vedic Astrology P.A.');
     // the four actions in order
     const ids = ['header-messages-button', 'notification-bell-button', 'header-general-reading', 'profile-menu-sheet-button'];
     const els = ids.map((id) => within(actions).getByTestId(id));
