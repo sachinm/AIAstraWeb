@@ -15,7 +15,7 @@ import WelcomeWizard from './welcome/WelcomeWizard';
 import { SIGNED_IN_HOME } from '../lib/landing';
 
 /** the product's name as the owner wrote it for the phone header (server docs/dashboards/12) */
-export const PHONE_BRAND = PRODUCT_NAME.replace(/\s+/g, '');
+export const PHONE_BRAND = PRODUCT_NAME;
 
 interface User {
   name: string;
@@ -39,11 +39,11 @@ const TopNavigation: React.FC<TopNavigationProps> = ({ user, onLogout, errorMess
   return (
     <>
       <nav
-        className="sticky top-0 z-50 w-screen shrink-0 glass-bar border-b border-white/10 ml-[calc(50%-50vw)]"
+        className="sticky top-0 z-50 w-full shrink-0 glass-bar border-b border-white/10 pt-[env(safe-area-inset-top)]"
         aria-label="Main"
       >
         <div className="w-full px-2 sm:px-6 lg:px-8">
-          <div className="flex h-14 items-center gap-1 md:h-16 md:gap-3" data-testid="header-row">
+          <div className="flex h-16 items-center gap-1 md:gap-3" data-testid="header-row">
             {/* below 768 px the avatar's full-screen menu is the navigation (server docs/dashboards/12); the drawer's
                 button stays only on the chat page, where the drawer holds the conversations */}
             {rail && boardsEnabled() && onChatPage && (
@@ -60,11 +60,16 @@ const TopNavigation: React.FC<TopNavigationProps> = ({ user, onLogout, errorMess
               </button>
             )}
             <Link to={SIGNED_IN_HOME} title={PRODUCT_TITLE} aria-label={PRODUCT_TITLE} className="flex shrink-0 items-center gap-1.5 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500 md:gap-3" data-testid="header-brand">
-              <img src="/images/logo-128.png" alt="" width={40} height={40} className="h-8 w-8 shrink-0 rounded-lg md:h-10 md:w-10 md:rounded-xl" data-test-id="brand-logo" />
-              {/* a phone: the name alone, in full, never clipped (server docs/dashboards/12) */}
-              <span className="shrink-0 whitespace-nowrap bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-[15px] font-bold leading-none text-transparent md:hidden" data-testid="header-brand-name">
-                {PHONE_BRAND}
-              </span>
+              <img src="/images/logo-128.png" alt="" width={40} height={40} className="h-10 w-10 shrink-0 rounded-xl" data-test-id="brand-logo" />
+              {/* a phone: the name and tagline, never clipped */}
+              <div className="flex min-w-0 flex-col justify-center bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent md:hidden">
+                <span className="shrink-0 whitespace-nowrap text-[15px] font-bold leading-none" data-testid="header-brand-name">
+                  {PHONE_BRAND}
+                </span>
+                <span className="mt-0.5 whitespace-nowrap text-[10px] leading-tight" data-test-id="header-mobile-tagline">
+                  {PRODUCT_TAGLINE}
+                </span>
+              </div>
               {/* name over tagline; General Reading and Personalize live in the avatar menu (Sachin, 2026-11-12) */}
               <div className="hidden min-w-0 flex-col justify-center bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent md:flex">
                 <h1 className="text-xl font-bold leading-none">{PRODUCT_NAME}</h1>
