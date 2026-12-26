@@ -42,6 +42,14 @@ export type RefreshResult =
 
 export const BOARD_REFRESHED_EVENT = 'aiastra:board-refreshed';
 
+/**
+ * Dashboard refresh switched off (Sachin, 2026-12-25, until the Gemini cache cost work is done): the refresh buttons are
+ * drawn disabled. First readings are unaffected. On only when the build sets VITE_REFRESH_PAUSED=1.
+ */
+export const refreshPaused = (): boolean => import.meta.env.VITE_REFRESH_PAUSED === '1';
+
+export const REFRESH_PAUSED_LABEL = 'Refresh paused';
+
 export async function refreshBoard(board: RefreshBoard, opts: { lens?: string | null } = {}): Promise<RefreshResult> {
   // Love and Work refresh one lens: the one on screen (the server falls back to the stored lens when none is sent)
   const body = board !== 'self' && opts.lens ? JSON.stringify({ lens: opts.lens }) : undefined;

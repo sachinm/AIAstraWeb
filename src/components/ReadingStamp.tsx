@@ -6,7 +6,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { longDate } from '../lib/careerApi';
-import { refreshBoard, type RefreshBoard } from '../lib/boardRefresh';
+import { REFRESH_PAUSED_LABEL, refreshBoard, refreshPaused, type RefreshBoard } from '../lib/boardRefresh';
 import { AI_UNAVAILABLE_MESSAGE, useAiUnavailable } from '../lib/aiStatus';
 import { pipelineLocked, type PipelineView } from '../lib/pipelineStatus';
 import { PIPELINE_WORDS, pipelineLine } from './board/words';
@@ -88,6 +88,12 @@ export function ReadingStamp({
             Upgrade
           </Link>
         </span>
+      );
+    else if (refreshDue && refreshPaused())
+      control = (
+        <button type="button" disabled aria-disabled="true" className={`${chip} cursor-not-allowed border-white/10 text-white/50`} data-testid="refresh-button" data-state="paused">
+          {REFRESH_PAUSED_LABEL}
+        </button>
       );
     else if (refreshDue)
       control = (

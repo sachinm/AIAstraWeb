@@ -22,7 +22,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import type { PlanStatus } from '../../lib/billing';
-import { refreshBoard, type RefreshBoard, type RefreshResult } from '../../lib/boardRefresh';
+import { REFRESH_PAUSED_LABEL, refreshBoard, refreshPaused, type RefreshBoard, type RefreshResult } from '../../lib/boardRefresh';
 import type { SelfV2BuildView, SelfV2Refresh } from '../../lib/boardTypes';
 import Sheet from './Sheet';
 import { BUILD_WORDS, PIPELINE_WORDS, V2_WORDS, freshCostLine, freshSheetBody, pipelineLine } from './words';
@@ -180,6 +180,15 @@ export function FreshControl({
       </p>
     ) : null;
   const aiTitle = aiDown ? AI_UNAVAILABLE_MESSAGE : undefined;
+
+  // refresh switched off: the states that would ask for a new reading draw one disabled button instead
+  if (refreshPaused() && (state === 'due' || state === 'given_back' || (state === 'catching_up' && !(onFirst && !refresh?.due))))
+    return wrap(
+      <button type="button" disabled aria-disabled="true" className={`${btn} cursor-not-allowed border border-white/10 bg-white/5 text-white/50`} data-testid="fresh-button" data-state="paused">
+        <span className="truncate">{REFRESH_PAUSED_LABEL}</span>
+      </button>,
+      subLine(refresh?.madeAt ? W.madeOn(refresh.madeAt) : null),
+    );
 
   switch (state) {
     case 'building':

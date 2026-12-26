@@ -80,7 +80,7 @@ import { getUserId } from '../../../lib/graphql';
 import { getActiveCard, getSelfV3Cached, readSelfV3Persisted, setActiveCard, setSelfV3Cached, writeSelfV3Persisted } from '../../../lib/selfV3Cache';
 import ClockSheet from '../../../components/board/ClockSheet';
 import { BuildStatus, FreshControl, FreshSheet } from '../../../components/board/FreshReading';
-import { refreshBoard } from '../../../lib/boardRefresh';
+import { refreshBoard, refreshPaused } from '../../../lib/boardRefresh';
 import type { SelfV2BuildView } from '../../../lib/boardTypes';
 import PersonalizeModal from '../../../components/board/PersonalizeModal';
 import { SelfTitle } from '../../../components/board/SelfTitle';
@@ -965,7 +965,7 @@ function Board({
     }
   };
   // hidden while the reading gate is locked: its Refresh would start a reading
-  const deeperOn = !!board.reading?.deeperReadingReady && !deeperHidden && !locked && !freshBuilding && !lensBusy && !(!layout.chosen || pickerOpen);
+  const deeperOn = !refreshPaused() && !!board.reading?.deeperReadingReady && !deeperHidden && !locked && !freshBuilding && !lensBusy && !(!layout.chosen || pickerOpen);
   const deeperNotice = deeperOn ? (
     <p role="status" className="flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-teal-100/85" data-testid="deeper-ready">
       <span className="min-w-0">
@@ -995,7 +995,7 @@ function Board({
   const buildStatus = freshFailed || deckLine?.fromBuild ? null : <BuildStatus build={board.build} onRetry={onRetryBuild} served={served} />;
   // a phone (server docs/dashboards/09): the board's title and controls live in the app header; the reading details
   // (clock, status, fresh reading, build, Edit, template) open in one sheet, so the main area holds only the cards
-  const readingNeedsLook = Boolean(refresh?.due) || deeperOn || freshBuilding || freshFailed || freshAnswer !== null || Boolean(stageLine) || lensBusy || firstReadable || locked;
+  const readingNeedsLook = Boolean(refresh?.due && !refreshPaused()) || deeperOn || freshBuilding || freshFailed || freshAnswer !== null || Boolean(stageLine) || lensBusy || firstReadable || locked;
 
   const showPicker = !layout.chosen || pickerOpen;
   const lastTemplate = useRef(template);
@@ -1376,17 +1376,18 @@ function Board({
               trailing={
                 <button
                   type="button"
+                  disabled={refreshPaused() && !firstReadable}
                   onClick={() => {
                     setStripOpen(false);
                     setReadingOpen(true);
                   }}
                   aria-label={isSelf ? V3_WORDS.readingSheet : `${boardTitle}: ${V3_WORDS.readingSheet}`}
                   tabIndex={stripOpen ? 0 : -1}
-                  className="relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 px-3 text-[13px] font-semibold text-white/80"
+                  className="relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 px-3 text-[13px] font-semibold text-white/80 disabled:cursor-not-allowed disabled:opacity-35"
                   data-testid="self-phone-reading"
                 >
                   <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                  {readingNeedsLook && <span className="absolute right-1 top-1.5 h-2 w-2 rounded-full bg-teal-300" />}
+                  {readingNeedsLook && !(refreshPaused() && !firstReadable) && <span className="absolute right-1 top-1.5 h-2 w-2 rounded-full bg-teal-300" />}
                 </button>
               }
             />
