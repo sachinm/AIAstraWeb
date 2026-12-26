@@ -1,9 +1,11 @@
 /**
- * Lucky times v1 (server docs/reading-engine/49). The person sets a place once, adds the plans they care about from a
- * list of confident scenarios, and sees each plan's good times as its own layer: Today, and a three-week calendar
- * (last week, this week, next week). No month view. No place text on the board. Traditional names only in Why.
+ * Happy Hours: the person's own Panchang (server docs/happy-hours/02). Aaj, the five limbs, the muhurtas, thirty days,
+ * the twelve houses, and their plans, for the place they are in. The traditional names lead (Sachin, 2026-12-26); a short
+ * gloss sits under each. The ask bar stays under every screen.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import {
   addLuckyPick,
   clock,
@@ -11,6 +13,7 @@ import {
   fetchLuckySetup,
   patchLuckyPick,
   removeLuckyPick,
+  setDevicePlace,
   setLuckyPlace,
   windowKeys,
   windowReasons,
@@ -22,7 +25,17 @@ import {
   type ScenarioEntry,
 } from '../../lib/luckyApi';
 import { track } from '../../lib/events';
-import BoardAsk from '../../components/BoardAsk';
+import AskModal from '../../components/AskModal';
+import type { User } from '../../App';
+import { addDays, fetchDay, fetchMonth, type Graha, type MonthDay, type PanchangDay } from '../../lib/panchangApi';
+import AajView from './AajView';
+import AskBar from './AskBar';
+import { movedTo } from './devicePlace';
+import MasaView, { BhavaView } from './MasaView';
+import MuhurtaView from './MuhurtaView';
+import PanchangView from './PanchangView';
+import PlaceSheet from './PlaceSheet';
+import Sheet from './Sheet';
 import LoadingVeil from '../../components/LoadingVeil';
 import { ASK, AVOID_NAME, AVOID_PLAIN, GOOD_NAME, GOOD_PLAIN, LAYER_COLOURS, plainReasons, SHORT_DAY, SOURCE_LINE, WHY_HEADINGS, whyGroups, type WhyGroups } from './words';
 
@@ -30,6 +43,15 @@ const panel = 'glass glass-lift rounded-2xl p-4 sm:p-5';
 const chipBase = 'inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm transition-colors';
 const SURFACE = 'lucky';
 
+type Tab = 'aaj' | 'panchang' | 'muhurta' | 'masa' | 'bhava' | 'plans';
+const TABS: Array<{ key: Tab; label: string; gloss: string }> = [
+  { key: 'aaj', label: 'Aaj', gloss: 'Today' },
+  { key: 'panchang', label: 'Panchang', gloss: 'Five limbs' },
+  { key: 'muhurta', label: 'Muhurta', gloss: 'Hours' },
+  { key: 'masa', label: 'Masa', gloss: 'Thirty days' },
+  { key: 'bhava', label: 'Bhava', gloss: 'Houses' },
+  { key: 'plans', label: 'Sankalpa', gloss: 'Your plans' },
+];
 type View = 'today' | 'calendar';
 type Week = 'last' | 'this' | 'next';
 
@@ -39,16 +61,191 @@ interface WhyState {
   groups: WhyGroups;
 }
 
-const addDays = (iso: string, n: number) => {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-};
 const dayNum = (iso: string) => String(Number(iso.slice(8, 10)));
 const prettyDay = (d: LuckyDay) => `${d.weekday ?? ''} ${dayNum(d.date)}`.trim();
 
 export default function LuckyTimesPage() {
   const [setup, setSetup] = useState<LuckySetup | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('aaj');
+  const [date, setDate] = useState<string | undefined>(undefined);
+  const [today, setToday] = useState<string | null>(null);
+  const [day, setDay] = useState<PanchangDay | null>(null);
+  const [month, setMonth] = useState<{ days: MonthDay[]; slow: Graha[] | null; loading: boolean }>({ days: [], slow: null, loading: false });
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [, restyle] = useState(0);
+  const navigate = useNavigate();
+  const place = setup?.place ?? null;
+
+  useEffect(() => {
+    track('page_view', SURFACE);
+    fetchLuckySetup()
+      .then((s) => {
+        setSetup(s);
+        if (s && !s.place) setPlaceOpen(true);
+        // someone who shared their phone's place and has since travelled gets the Panchang of where they are now
+        if (s?.place)
+          void movedTo(s.place).then(async (at) => {
+            if (!at) return;
+            const r = await setDevicePlace(at).catch(() => null);
+            if (r) setSetup((x) => (x ? { ...x, place: `geo:${at.lat},${at.lon},${at.tz}`, placeName: r.place } : x));
+          });
+      })
+      .catch(() => setError('We could not open your Panchang. Try again in a moment.'));
+  }, []);
+
+  // the day on screen; today's is read again each minute so what is running stays true
+  useEffect(() => {
+    if (!place) return;
+    let live = true;
+    const load = (quiet: boolean) =>
+      fetchDay(date)
+        .then((r) => {
+          if (!live) return;
+          setDay(r.day);
+          setToday(r.today);
+          setError(null);
+        })
+        .catch(() => {
+          if (live && !quiet) setError('This day could not be prepared. Try again in a moment.');
+        });
+    void load(false);
+    const timer = date && date !== today ? null : setInterval(() => void load(true), 60_000);
+    return () => {
+      live = false;
+      if (timer) clearInterval(timer);
+    };
+    // `today` only decides whether to keep refreshing; it must not reload the day
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place, date]);
+
+  // thirty days, ten at a time, when a screen first needs them
+  const needMonth = tab === 'masa' || tab === 'bhava';
+  useEffect(() => {
+    if (!place || !needMonth) return;
+    let live = true;
+    setMonth({ days: [], slow: null, loading: true });
+    void (async () => {
+      try {
+        const first = await fetchMonth();
+        if (!live) return;
+        setMonth({ days: first.days, slow: first.slow, loading: true });
+        for (const n of [10, 20]) {
+          const next = await fetchMonth(addDays(first.today, n));
+          if (!live) return;
+          setMonth((m) => ({ ...m, days: [...m.days, ...next.days] }));
+        }
+      } catch {
+        if (live) setError('Some of the days ahead could not be prepared. Try again in a moment.');
+      } finally {
+        if (live) setMonth((m) => ({ ...m, loading: false }));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [place, needMonth]);
+
+  const placed = (key: string, name: string | null) => {
+    setPlaceOpen(false);
+    setDay(null);
+    setDate(undefined);
+    setError(null);
+    setSetup((s) => (s ? { ...s, place: key, placeName: name } : s));
+  };
+  const openDay = (d: string) => {
+    setDate(d);
+    setTab('aaj');
+  };
+  const show = useCallback((s: { view: Tab; date?: string }) => {
+    setTab(s.view);
+    if (s.date) setDate(s.date);
+  }, []);
+
+  if (setup === undefined && !error) return <LoadingVeil fullScreen testId="lucky-loading" />;
+  if (setup === null) return <div className={`${panel} m-4 text-white/80`}>Happy Hour(s) (Panchang) is coming soon.</div>;
+
+  const last = today ? addDays(today, 29) : null;
+  const dayTab = tab === 'aaj' || tab === 'panchang' || tab === 'muhurta';
+  return (
+    <div className="flex min-h-full w-full flex-col text-white" data-testid="lucky-page">
+      <div className="w-full flex-1 px-4 pb-8 pt-4 sm:px-6 lg:px-10">
+        <div className="mb-2 flex items-center justify-between gap-3 sm:mb-4">
+          <h1 className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-xl font-bold text-transparent sm:text-3xl">Happy Hour(s) (Panchang)</h1>
+          <button type="button" aria-label="Settings" onClick={() => setPlaceOpen(true)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/80">
+            <Settings size={18} aria-hidden />
+          </button>
+        </div>
+
+        {setup?.place && (
+          <>
+            <div role="tablist" aria-label="Panchang" className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-white/10 px-4 sm:mx-0 sm:px-0">
+              {TABS.map((t) => (
+                <button key={t.key} role="tab" type="button" aria-selected={tab === t.key} onClick={() => { setTab(t.key); track('view_select', SURFACE, t.key); }} className={`min-h-[48px] shrink-0 border-b-2 px-3 text-left sm:px-4 ${tab === t.key ? 'border-amber-400 text-white' : 'border-transparent text-white/60'}`}>
+                  <span className="block font-semibold leading-tight">{t.label}</span>
+                  <span className="block text-xs">{t.gloss}</span>
+                </button>
+              ))}
+            </div>
+
+            {dayTab && day && today && (
+              <div className="-mt-2 mb-3 flex items-center gap-2">
+                <button type="button" aria-label="Previous day" disabled={day.date <= addDays(today, -7)} onClick={() => setDate(addDays(day.date, -1))} className={arrow}>
+                  <ChevronLeft size={18} aria-hidden />
+                </button>
+                <button type="button" aria-label="Next day" disabled={!last || day.date >= last} onClick={() => setDate(addDays(day.date, 1))} className={arrow}>
+                  <ChevronRight size={18} aria-hidden />
+                </button>
+                {day.date !== today && (
+                  <button type="button" onClick={() => setDate(undefined)} className="min-h-[44px] rounded-full border border-white/10 px-4 text-sm">
+                    Today
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {error && <div role="alert" className={`${panel} mb-4 text-amber-200`}>{error}</div>}
+        {setup?.place && dayTab && !day && !error && <p role="status" className="text-white/70">Preparing the Panchang for your place…</p>}
+        {day && tab === 'aaj' && <AajView day={day} onOpen={(v) => setTab(v)} onAddBirth={() => navigate('/profile')} />}
+        {day && tab === 'panchang' && <PanchangView day={day} />}
+        {day && tab === 'muhurta' && <MuhurtaView day={day} />}
+        {tab === 'masa' && <MasaView days={month.days} loading={month.loading} today={today ?? ''} onOpen={openDay} />}
+        {tab === 'bhava' && <BhavaView days={month.days} slow={month.slow} loading={month.loading} onOpen={openDay} />}
+        {tab === 'plans' && setup?.place && <PlansPanel setup={setup} setSetup={setSetup} />}
+      </div>
+
+      {setup?.place && <AskBar date={dayTab ? day?.date : undefined} onShow={show} onChat={() => setChatOpen(true)} />}
+      {chatOpen && <AskModal user={{} as User} category="lucky" onClose={() => setChatOpen(false)} />}
+      {placeOpen && setup && (
+        <PlaceSheet
+          places={setup.places}
+          current={setup.place}
+          currentName={setup.placeName ?? null}
+          onPick={async (key) => {
+            await setLuckyPlace(key);
+            track('place_set', SURFACE, 'city');
+            placed(key, setup.places.find((p) => p.key === key)?.name ?? null);
+          }}
+          onDevice={async (at) => {
+            const r = await setDevicePlace(at);
+            track('place_set', SURFACE, 'device');
+            placed(`geo:${at.lat},${at.lon},${at.tz}`, r.place);
+          }}
+          onStyle={() => restyle((n) => n + 1)}
+          onClose={setup.place ? () => setPlaceOpen(false) : undefined}
+        />
+      )}
+    </div>
+  );
+}
+
+const arrow = 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 disabled:opacity-40';
+
+/** The person's plans, each with its own times under the rules of the day. */
+function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch<SetStateAction<LuckySetup | null | undefined>> }) {
   const [range, setRange] = useState<LuckyRange | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>('today');
@@ -56,14 +253,13 @@ export default function LuckyTimesPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const [why, setWhy] = useState<WhyState | null>(null);
-  const [placeOpen, setPlaceOpen] = useState(false);
 
   const scenarios = useMemo(() => {
     const m = new Map<string, ScenarioEntry & { area: string }>();
-    for (const g of setup?.scenarios ?? []) for (const s of g.scenarios) m.set(s.id, { ...s, area: g.area });
+    for (const g of setup.scenarios ?? []) for (const s of g.scenarios) m.set(s.id, { ...s, area: g.area });
     return m;
   }, [setup]);
-  const colourOf = useCallback((id: string) => LAYER_COLOURS[(setup?.picks.findIndex((p) => p.scenario === id) ?? 0) % LAYER_COLOURS.length]!, [setup]);
+  const colourOf = useCallback((id: string) => LAYER_COLOURS[(setup.picks.findIndex((p) => p.scenario === id) ?? 0) % LAYER_COLOURS.length]!, [setup]);
 
   const loadRange = useCallback(async () => {
     try {
@@ -74,18 +270,8 @@ export default function LuckyTimesPage() {
   }, []);
 
   useEffect(() => {
-    track('page_view', SURFACE);
-    fetchLuckySetup()
-      .then((s) => {
-        setSetup(s);
-        if (s && !s.place) setPlaceOpen(true);
-      })
-      .catch(() => setError('We could not load your happy hours. Try again in a moment.'));
-  }, []);
-
-  useEffect(() => {
-    if (setup?.place) void loadRange();
-  }, [setup?.place, loadRange]);
+    if (setup.place) void loadRange();
+  }, [setup.place, loadRange]);
 
   const updatePick = (scenario: string, next: Partial<Pick> | null) =>
     setSetup((s) => {
@@ -97,13 +283,6 @@ export default function LuckyTimesPage() {
         picks: exists ? s.picks.map((p) => (p.scenario === scenario ? { ...p, ...next } : p)) : [...s.picks, { scenario, shown: true, answers: {}, ...next }],
       };
     });
-
-  const choosePlace = async (key: string) => {
-    await setLuckyPlace(key);
-    track('place_set', SURFACE, key);
-    setPlaceOpen(false);
-    setSetup((s) => (s ? { ...s, place: key } : s));
-  };
 
   const add = async (id: string) => {
     setMenuOpen(false);
@@ -118,7 +297,7 @@ export default function LuckyTimesPage() {
   const answer = async (id: string, kind: string, value: string) => {
     await patchLuckyPick(id, { answers: { [kind]: value } }).catch(() => null);
     track('scenario_answer', SURFACE, id, { kind, value });
-    updatePick(id, { answers: { ...(setup?.picks.find((p) => p.scenario === id)?.answers ?? {}), [kind]: value } });
+    updatePick(id, { answers: { ...(setup.picks.find((p) => p.scenario === id)?.answers ?? {}), [kind]: value } });
     setAsking(null);
   };
 
@@ -142,29 +321,13 @@ export default function LuckyTimesPage() {
     setWhy({ title, when, groups });
   };
 
-  if (setup === undefined)
-    return (
-      <LoadingVeil fullScreen testId="lucky-loading" />
-    );
-  if (setup === null) return <div className={`${panel} m-4 text-white/80`}>Happy Hour(s) (Panchang) is coming soon.</div>;
-
   const picks = setup.picks;
   const shownPicks = picks.filter((p) => p.shown && scenarios.has(p.scenario));
   const unpicked = setup.scenarios.map((g) => ({ ...g, scenarios: g.scenarios.filter((s) => !picks.some((p) => p.scenario === s.id)) })).filter((g) => g.scenarios.length);
   const today = range?.days.find((d) => d.date === range.today) ?? null;
 
   return (
-    <div className="w-full px-4 pb-24 pt-4 text-white sm:px-6 lg:px-10" data-testid="lucky-page">
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <h1 className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-3xl font-bold text-transparent">Happy Hour(s) (Panchang)</h1>
-        <div className="flex items-center gap-2">
-        <BoardAsk category="lucky" />
-        <button type="button" aria-label="Settings" onClick={() => setPlaceOpen(true)} className="min-h-[44px] min-w-[44px] rounded-full border border-white/10 bg-white/5 text-white/80">
-          ⚙
-        </button>
-        </div>
-      </div>
-
+    <div>
       {/* plans: chips with their layer colour, and Add */}
       <section aria-label="Your plans" className="mb-4">
         {picks.length === 0 ? (
@@ -224,7 +387,6 @@ export default function LuckyTimesPage() {
         </>
       )}
 
-      {placeOpen && <PlaceSheet places={setup.places} current={setup.place} onPick={(k) => void choosePlace(k)} onClose={setup.place ? () => setPlaceOpen(false) : undefined} />}
       {why && <WhySheet why={why} onClose={() => setWhy(null)} />}
     </div>
   );
@@ -463,45 +625,6 @@ function CalendarView(props: { range: LuckyRange; week: Week; setWeek: (w: Week)
         </div>
       </div>
     </div>
-  );
-}
-
-function Sheet({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
-  useEffect(() => {
-    if (!onClose) return;
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
-      <div className="w-full max-w-md rounded-t-3xl border border-white/10 bg-[#141233] p-5 text-white sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">{title}</h2>
-          {onClose && (
-            <button type="button" onClick={onClose} className="min-h-[44px] min-w-[44px] text-white/60" aria-label="Close">
-              ✕
-            </button>
-          )}
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function PlaceSheet({ places, current, onPick, onClose }: { places: Array<{ key: string; name: string }>; current: string | null; onPick: (k: string) => void; onClose?: () => void }) {
-  return (
-    <Sheet title="Where are you?" onClose={onClose}>
-      <p className="mb-3 text-sm text-white/60">Set once; your times follow it.</p>
-      <div className="grid gap-2">
-        {places.map((p) => (
-          <button key={p.key} type="button" onClick={() => onPick(p.key)} className={`min-h-[48px] rounded-xl border px-4 text-left ${current === p.key ? 'border-purple-400 bg-white/10' : 'border-white/10 bg-white/5'}`}>
-            {p.name.replace(/, (US|IN)$/, '')}
-          </button>
-        ))}
-      </div>
-    </Sheet>
   );
 }
 
