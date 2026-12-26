@@ -26,7 +26,7 @@ const svg = `
   <image href="data:image/png;base64,${logo}" x="90" y="115" width="400" height="400"/>
   <g font-family="Segoe UI, Helvetica, Arial, sans-serif" fill="#ffffff">
     <text x="540" y="290" font-size="112" font-weight="700">AdAstra AI</text>
-    <text x="544" y="375" font-size="38" fill="#d1d5db">Your Personal Vedic Astrologer</text>
+    <text x="544" y="375" font-size="38" fill="#d1d5db">Lifestyle Vedic Astrology P.A.</text>
   </g>
   <rect x="544" y="420" width="160" height="6" rx="3" fill="url(#g)"/>
 </svg>`;

@@ -9,8 +9,8 @@ import { LANDING_FAQS } from './landingFaqs';
 
 export const PRODUCT_NAME = 'AdAstra AI';
 /** The catch phrase, one spelling everywhere (header, page titles, share image, structured data, landing hero). */
-export const PRODUCT_TAGLINE = 'Your Personal Vedic Astrologer';
-export const DEFAULT_DESCRIPTION = `${PRODUCT_TAGLINE}. Ask about your birth chart, kundli and dasha, mastered on the ancient texts unabridged and the celestial sky.`;
+export const PRODUCT_TAGLINE = 'Lifestyle Vedic Astrology P.A.';
+export const DEFAULT_DESCRIPTION = `${PRODUCT_TAGLINE} Ask about your birth chart, kundli and dasha, mastered on the ancient texts unabridged and the celestial sky.`;
 /** Served from /public: 1200x630, made by scripts/generate-og-image.mjs. */
 export const DEFAULT_OG_IMAGE = '/images/og-aiastra.png';
 /** The square logo (the favicon's picture), served from /public; the Organization's logo in structured data. */

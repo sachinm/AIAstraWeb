@@ -2,7 +2,7 @@ import { PRODUCT_TAGLINE } from './seoConfig';
 
 /** Names used by the legal pages and footers. Both come from the build env; nothing is invented when they are unset. */
 export const PRODUCT_NAME = 'AdAstra AI';
-/** The catch phrase, "Your Personal Vedic Astrologer": defined once in seoConfig.ts so the header, titles and structured data agree. */
+/** The catch phrase, defined once in seoConfig.ts so the header, titles and structured data agree. */
 export { PRODUCT_TAGLINE };
 /** Name and tagline as one label (link titles, aria-labels). */
 export const PRODUCT_TITLE = `${PRODUCT_NAME} – ${PRODUCT_TAGLINE}`;

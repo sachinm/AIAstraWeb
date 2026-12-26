@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import LoadingVeil from '../components/LoadingVeil';
+import { SIGNED_IN_HOME } from '../lib/landing';
 
 interface SessionGateProps {
   sessionReady: boolean;
@@ -43,7 +44,7 @@ export function GuestRoute({
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard/you" replace />;
+    return <Navigate to={SIGNED_IN_HOME} replace />;
   }
 
   return <Outlet />;

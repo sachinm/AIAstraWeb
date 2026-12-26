@@ -21,6 +21,7 @@ import SignIn from './Auth/SignIn';
 import SignUp from './Auth/SignUp';
 import PricingPage from './pages/pricing/PricingPage';
 import { PrivacyPage, RefundsPage, TermsPage } from './pages/legal/LegalPages';
+import { SIGNED_IN_HOME } from './lib/landing';
 
 // Lazy-loaded authenticated page components for route-level code splitting
 const BirthDetails = lazy(() => import('./Auth/BirthDetails'));
@@ -90,7 +91,7 @@ const AppRoutes: React.FC<AppRoutesProps> = ({
             !sessionReady ? (
               <SessionLoadingScreen />
             ) : isAuthenticated ? (
-              <Navigate to="/dashboard/you" replace />
+              <Navigate to={SIGNED_IN_HOME} replace />
             ) : (
               <LandingPage onSignUp={() => navigate('/signup')} />
             )
@@ -143,7 +144,7 @@ const AppRoutes: React.FC<AppRoutesProps> = ({
       <Route element={<ProtectedRoute {...gateProps} />}>
         <Route element={<ProfileGate />}>
         <Route path="/welcome" element={<SkyLayout />}>
-          <Route index element={<WelcomeWizard onFinish={() => navigate('/dashboard/you', { replace: true })} />} />
+          <Route index element={<WelcomeWizard onFinish={() => navigate(SIGNED_IN_HOME, { replace: true })} />} />
         </Route>
         <Route
           path="/dashboard"
@@ -155,7 +156,7 @@ const AppRoutes: React.FC<AppRoutesProps> = ({
             )
           }
         >
-          <Route index element={<Navigate to="you" replace />} />
+          <Route index element={<Navigate to={SIGNED_IN_HOME} replace />} />
           <Route
             path="chat"
             element={<ChatSection user={user!} activeChatId={null} />}
@@ -199,7 +200,7 @@ const AppRoutes: React.FC<AppRoutesProps> = ({
           !sessionReady ? (
             <SessionLoadingScreen />
           ) : isAuthenticated ? (
-            <Navigate to="/dashboard/you" replace />
+            <Navigate to={SIGNED_IN_HOME} replace />
           ) : (
             <Navigate to="/signin" replace />
           )

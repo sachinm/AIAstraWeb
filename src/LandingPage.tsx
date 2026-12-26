@@ -26,10 +26,10 @@ function scrollsFor(onSignUp: () => void): Scroll[] {
   return [
     {
       id: 'tagline',
-      label: 'Your Vedic astrologer',
+      label: 'Lifestyle Vedic Astrology P.A.',
       body: (
         <p className="text-center text-sm font-semibold uppercase tracking-[0.18em] text-amber-950 sm:text-base">
-          Your Personal Vedic Astrologer, mastered on the ancient text unabridged and astrological celestial sky
+          Lifestyle Vedic Astrology P.A., mastered on the ancient text unabridged and astrological celestial sky
         </p>
       ),
     },
