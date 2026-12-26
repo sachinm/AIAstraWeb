@@ -12,7 +12,7 @@ export const PRODUCT_NAME = 'AdAstra AI';
 export const PRODUCT_TAGLINE = 'Lifestyle Vedic Astrology P.A.';
 export const DEFAULT_DESCRIPTION = `${PRODUCT_TAGLINE} Ask about your birth chart, kundli and dasha, mastered on the ancient texts unabridged and the celestial sky.`;
 /** Served from /public: 1200x630, made by scripts/generate-og-image.mjs. */
-export const DEFAULT_OG_IMAGE = '/images/og-aiastra.png';
+export const DEFAULT_OG_IMAGE = '/images/og-adastra-ai-v2.png';
 /** The square logo (the favicon's picture), served from /public; the Organization's logo in structured data. */
 export const LOGO_IMAGE = '/images/logo-512.png';
 /** What the share picture says, for screen readers and for crawlers that read an image's alt. */

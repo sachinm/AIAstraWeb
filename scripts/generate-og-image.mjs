@@ -1,6 +1,7 @@
 /**
- * Writes public/images/og-aiastra.png (1200x630), the Open Graph / Twitter / apple-touch image.
+ * Writes public/images/og-adastra-ai-v2.png (1200x630), the Open Graph / Twitter / apple-touch image.
  * Run: node scripts/generate-og-image.mjs
+ * The CDN keeps /images files for a year: when the picture changes, give it a new file name here, in seoConfig.ts and index.html.
  *
  * Renders an inline SVG in headless Chromium (Playwright is already a dev dependency), so no image library is needed.
  * The logo is public/images/logo-512.png, the same picture as the favicon; change that file and run this again.
@@ -11,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = resolve(root, 'public/images/og-aiastra.png');
+const out = resolve(root, 'public/images/og-adastra-ai-v2.png');
 const logo = readFileSync(resolve(root, 'public/images/logo-512.png')).toString('base64');
 
 const svg = `

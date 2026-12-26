@@ -115,7 +115,7 @@ describe('head tags', () => {
     expect(find(tags, '', 'robots')?.attrs.content).toMatch(/^index, follow/);
     expect(find(tags, '', 'canonical')?.attrs.href).toBe(`${SITE}/pricing`);
     expect(find(tags, '', 'og:url')?.attrs.content).toBe(`${SITE}/pricing`);
-    expect(find(tags, '', 'og:image')?.attrs.content).toBe(`${SITE}/images/og-aiastra.png`);
+    expect(find(tags, '', 'og:image')?.attrs.content).toBe(`${SITE}/images/og-adastra-ai-v2.png`);
     expect(find(tags, '', 'og:image:alt')?.attrs.content).toBe('AdAstra AI – Lifestyle Vedic Astrology P.A.');
     expect(find(tags, '', 'twitter:image:alt')?.attrs.content).toBe('AdAstra AI – Lifestyle Vedic Astrology P.A.');
     expect(find(tags, '', 'twitter:card')?.attrs.content).toBe('summary_large_image');
