@@ -34,6 +34,8 @@ export interface Pick {
 
 export interface LuckySetup {
   place: string | null;
+  /** the place's name for the settings sheet; absent from an older server */
+  placeName?: string | null;
   places: Array<{ key: string; name: string }>;
   scenarios: ScenarioGroup[];
   picks: Pick[];
@@ -114,7 +116,7 @@ function token(): string | null {
   return t;
 }
 
-async function request<T>(method: string, path: string, payload?: unknown): Promise<T> {
+export async function request<T>(method: string, path: string, payload?: unknown): Promise<T> {
   const body = payload === undefined ? undefined : JSON.stringify(payload);
   const headers = await buildApiHeaders({ token: token(), body, method });
   const res = await fetch(ledgerApiUrl(path), {
@@ -142,6 +144,8 @@ export async function fetchLuckySetup(): Promise<LuckySetup | null> {
 }
 
 export const setLuckyPlace = (place: string) => request<void>('PUT', '/api/lucky/place', { place });
+/** The phone's own position; the server keeps it only to about 10 km. */
+export const setDevicePlace = (at: { lat: number; lon: number; tz: string }) => request<{ place: string }>('PUT', '/api/lucky/place', at);
 export const addLuckyPick = (scenario: string) => request<{ pick: Pick }>('POST', '/api/lucky/picks', { scenario });
 export const patchLuckyPick = (scenario: string, patch: { shown?: boolean; answers?: Record<string, string> }) =>
   request<{ pick: Pick }>('PATCH', `/api/lucky/picks/${encodeURIComponent(scenario)}`, patch);
@@ -154,8 +158,27 @@ export const fetchLuckyRange = (from?: string, to?: string) => {
   return request<LuckyRange>('GET', `/api/lucky/range${s ? `?${s}` : ''}`);
 };
 
-/** "HH:MM" for minutes from local midnight (24 h; past midnight shown as the next day's clock). */
+const CLOCK_KEY = 'happy.clock';
+export type ClockStyle = '12' | '24';
+export function clockStyle(): ClockStyle {
+  try {
+    return localStorage.getItem(CLOCK_KEY) === '24' ? '24' : '12';
+  } catch {
+    return '12';
+  }
+}
+export function setClockStyle(style: ClockStyle): void {
+  try {
+    localStorage.setItem(CLOCK_KEY, style);
+  } catch {
+    // private window: the choice lasts as long as the page
+  }
+}
+
+/** A clock time for minutes from local midnight, in the person's chosen style; past midnight reads as the next day's clock. */
 export function clock(min: number): string {
   const m = ((Math.round(min) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const h = Math.floor(m / 60);
+  const mm = String(m % 60).padStart(2, '0');
+  return clockStyle() === '24' ? `${String(h).padStart(2, '0')}:${mm}` : `${h % 12 || 12}:${mm} ${h < 12 ? 'am' : 'pm'}`;
 }

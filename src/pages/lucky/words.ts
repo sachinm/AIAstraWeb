@@ -1,23 +1,24 @@
 import { clock, type DayLimb, type LuckyReason } from '../../lib/luckyApi';
 
 /**
- * Words for Lucky times (server docs/reading-engine/45 §3.3, 49). Plain words on the board; the traditional names appear
- * only in the Why sheet. The banned list is checked by the page test.
+ * Words for Lucky times (server docs/reading-engine/45 §3.3, 49). The traditional names lead
+ * (server docs/happy-hours/02).
  */
 
-/** Never on the board outside the Why sheet. */
+/** Never on the You, Love and Work boards. Happy Hours is the exception: there the traditional names lead. */
 export const BANNED_ON_BOARD = [
   'storm', 'hurricane', 'weather', 'hospital', 'emergency', 'urgent', 'resort', 'guaranteed', 'certain',
   'tithi', 'nakshatra', 'hora', 'choghadiya', 'muhurta', 'dasha', 'rahu', 'ketu', 'saturn', 'jupiter', 'venus',
   'mercury', 'mars', 'trine', 'transit', 'retrograde', 'america/', 'utc',
 ];
 
+/** The traditional names lead on every screen (Sachin, 2026-12-26). */
 export const AVOID_PLAIN: Record<string, string> = {
-  rahu_kalam: 'A hold band',
-  yamagandam: 'A slow stretch',
-  gulikai: 'A heavy stretch',
-  durmuhurtam: 'A short hold',
-  varjyam: 'A hold band',
+  rahu_kalam: 'Rahu Kaal',
+  yamagandam: 'Yamaganda',
+  gulikai: 'Gulika Kaal',
+  durmuhurtam: 'Dur Muhurta',
+  varjyam: 'Varjyam',
 };
 
 export const AVOID_NAME: Record<string, string> = {
@@ -29,25 +30,15 @@ export const AVOID_NAME: Record<string, string> = {
 };
 
 export const GOOD_PLAIN: Record<string, string> = {
-  abhijit: "The day's best minutes",
-  amrita: 'A sweet stretch',
-  brahma: 'Before dawn, for a first step',
+  abhijit: 'Abhijit Muhurta',
+  amrita: 'Amrit Kalam',
+  brahma: 'Brahma Muhurta',
 };
 
 export const GOOD_NAME: Record<string, string> = {
   abhijit: 'Abhijit muhurta',
   amrita: 'Amrita gadiya',
   brahma: 'Brahma muhurta',
-};
-
-const HOUR_PLAIN: Record<string, string> = {
-  Jupiter: 'a growth hour',
-  Mercury: 'a quick hour',
-  Venus: 'a warm hour',
-  Moon: 'a gentle hour',
-  Sun: 'a bright hour',
-  Mars: 'a sharp hour',
-  Saturn: 'a slow hour',
 };
 
 const GROUP_PLAIN: Record<string, string> = {
@@ -67,11 +58,11 @@ const GROUP_PLAIN: Record<string, string> = {
 export function plainReasons(reasons: string[]): string {
   const parts: string[] = [];
   for (const r of reasons) {
-    if (r === 'abhijit') parts.push("the day's best minutes");
-    else if (r === 'amrita') parts.push('a sweet stretch');
-    else if (r === 'brahma') parts.push('before dawn');
+    if (r === 'abhijit') parts.push('Abhijit Muhurta');
+    else if (r === 'amrita') parts.push('Amrit Kalam');
+    else if (r === 'brahma') parts.push('Brahma Muhurta');
     else if (r === 'good_muhurta') parts.push('a good slot');
-    else if (r.startsWith('hora:')) parts.push(HOUR_PLAIN[r.slice(5)] ?? 'a good hour');
+    else if (r.startsWith('hora:')) parts.push(HOUR_NAME[r.slice(5)] ?? 'a good hora');
     else if (r.startsWith('weekday:')) parts.push('a good weekday for it');
     else if (r === 'personal:tara_good' || r === 'personal:moon_good') parts.push('a good day for you');
     else if (r === 'personal:hora_benefic') parts.push('an hour that suits you');
