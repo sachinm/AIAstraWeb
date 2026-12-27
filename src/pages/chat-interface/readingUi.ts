@@ -26,7 +26,37 @@ export const SUBJECT_CHIPS: Array<{ id: string; label: string; question: string 
   { id: 'spirituality_direction', label: 'My nakshatras', question: 'What do my nakshatras say about my nature?' },
 ];
 
-export const INPUT_PLACEHOLDER = 'Ask about work, money, relationships, timing…';
+export const INPUT_PLACEHOLDER = 'Ask about work, money, your chart, past events, or timing…';
+
+/** Concise clickable prompt-writing examples shown inside the collapsible "How to ask" tips bar. */
+export const ASK_TIP_EXAMPLES: Array<{ id: string; tag: string; prompt: string }> = [
+  { id: 'past', tag: 'Past', prompt: 'Why was 2022 so challenging for my career?' },
+  { id: 'chart', tag: 'Chart', prompt: 'What is my current Mahadasha and Antardasha right now?' },
+  { id: 'future', tag: 'Upcoming', prompt: 'When in the next 12 months is best for a job change?' },
+];
+
+/** State for the non-blocking inline clarify helper banner rendered above the prompt textarea. */
+export type ClarifyBannerState =
+  | {
+      kind: 'suggest';
+      runId: string;
+      originalQuestion: string;
+      suggestion: string;
+      chips: Array<{
+        label: string;
+        append: string;
+        slot: 'horizon' | 'bucket' | 'sub_bucket' | 'sibling' | 'subject_person' | 'context';
+        value: string;
+      }>;
+    }
+  | {
+      kind: 'safety_gate';
+      runId: string;
+      originalQuestion: string;
+      criterion: 'child_age';
+      question: string;
+      chips: Array<{ label: string; value: string }>;
+    };
 
 export interface SidebarPrefs {
   leftOpen: boolean;

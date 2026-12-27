@@ -11,7 +11,9 @@ import ReadingStagesPanel from './ReadingStagesPanel';
 import HeaderSlot from '../../components/HeaderSlot';
 import { QUESTION_LOCATION_ASK_TEXT } from './useQuestionLocation';
 import ClarifyCard from './ClarifyCard';
-import { INPUT_PLACEHOLDER, isNearBottom } from './readingUi';
+import ClarifyBanner from './ClarifyBanner';
+import { ASK_TIP_EXAMPLES, INPUT_PLACEHOLDER, isNearBottom, type ClarifyBannerState } from './readingUi';
+import type { ClarifyBannerChip } from '../UserData';
 import type { QuestionLocationStatus } from './useQuestionLocation';
 
 /** "Part 2 of 4: Finances" above an answer that is one part of a multi-part question. */
@@ -81,6 +83,15 @@ export interface ChatMainAreaProps {
   onClarifyAnswer?: (messageId: string, runId: string, value: string, viaChip: boolean) => void;
   onClarifyConfirm?: (messageId: string, runId: string) => void;
   onClarifyChange?: (messageId: string) => void;
+  onClarifySkip?: (messageId: string, runId: string) => void;
+  /** Non-blocking inline clarify helper banner rendered directly above the prompt textarea (docs/reading-engine/98). */
+  clarifyBanner?: ClarifyBannerState | null;
+  selectedBannerChips?: ClarifyBannerChip[];
+  reviewBusy?: boolean;
+  onToggleBannerChip?: (chip: ClarifyBannerChip) => void;
+  onBannerApply?: () => void;
+  onBannerIgnore?: () => void;
+  onBannerSafetyAnswer?: (value: string) => void;
   /** Where readings are cast from: the browser's location this session, or the birth place (server docs 28 §4). */
   questionLocationStatus?: QuestionLocationStatus;
   /** Ask the browser for location again. */
@@ -112,6 +123,14 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
   onClarifyAnswer,
   onClarifyConfirm,
   onClarifyChange,
+  onClarifySkip,
+  clarifyBanner = null,
+  selectedBannerChips = [],
+  reviewBusy = false,
+  onToggleBannerChip,
+  onBannerApply,
+  onBannerIgnore,
+  onBannerSafetyAnswer,
   questionLocationStatus,
   onChangeQuestionLocation,
   rightPanel,
@@ -150,6 +169,9 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
   }, [messages.length, lastSender, lastText]);
   // the box grows with what is typed, up to its max height; the buttons sit inside it, so there is no drag handle
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const tipsRef = useRef<HTMLDetailsElement | null>(null);
+  const hasEditedBannerDraft =
+    clarifyBanner?.kind === 'suggest' && inputText.trim() !== clarifyBanner.originalQuestion.trim();
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
@@ -237,6 +259,7 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
                           onText={(text) => message.clarify && message.clarify.type !== 'declined' && onClarifyAnswer?.(message.id, message.clarify.runId, text, false)}
                           onConfirm={() => message.clarify && message.clarify.type !== 'declined' && onClarifyConfirm?.(message.id, message.clarify.runId)}
                           onChange={() => onClarifyChange?.(message.id)}
+                          onSkip={onClarifySkip && message.clarify.type === 'clarify' ? () => message.clarify && message.clarify.type !== 'declined' && onClarifySkip(message.id, message.clarify.runId) : undefined}
                         />
                       </div>
                     ) : message.sender === 'ai' ? (
@@ -380,6 +403,52 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
         {inputBlockedCard ? (
           inputBlockedCard
         ) : (
+        <>
+        {clarifyBanner && onToggleBannerChip && onBannerApply && onBannerIgnore && onBannerSafetyAnswer && (
+          <ClarifyBanner
+            banner={clarifyBanner}
+            selectedChips={selectedBannerChips}
+            hasEditedDraft={hasEditedBannerDraft}
+            busy={clarifyBusy || reviewBusy}
+            onToggleChip={onToggleBannerChip}
+            onApply={onBannerApply}
+            onIgnore={onBannerIgnore}
+            onSafetyAnswer={onBannerSafetyAnswer}
+          />
+        )}
+        {!clarifyBanner && (
+          <details
+            ref={tipsRef}
+            data-test-id="chat-how-to-ask"
+            className="mb-1.5 text-xs text-slate-400"
+          >
+            <summary className="inline-flex cursor-pointer select-none items-center gap-1 rounded px-1 py-0.5 text-slate-400 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-400">
+              How to ask for sharper readings
+            </summary>
+            <div className="mt-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-slate-300">
+              <p className="leading-snug">
+                Include a topic and timeframe (past, present, or upcoming), or ask a direct chart question like your current dasha.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {ASK_TIP_EXAMPLES.map((ex) => (
+                  <button
+                    key={ex.id}
+                    type="button"
+                    data-test-id={`chat-tip-example-${ex.id}`}
+                    onClick={() => {
+                      setInputText(ex.prompt);
+                      if (tipsRef.current) tipsRef.current.open = false;
+                      inputRef.current?.focus();
+                    }}
+                    className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-left text-[11px] text-slate-200 hover:border-purple-400/50 hover:bg-purple-500/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-400"
+                  >
+                    <span className="font-semibold text-purple-300">{ex.tag}:</span> {ex.prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </details>
+        )}
         <div className="relative min-w-0" data-test-id="chat-main-area-input-row">
           <textarea
             ref={inputRef}
@@ -390,7 +459,7 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
             placeholder={placeholder ?? INPUT_PLACEHOLDER}
             className="block w-full min-h-[4rem] max-h-60 resize-none overflow-y-auto bg-white/10 border border-white/20 rounded-xl py-2 pl-3 pr-28 sm:pr-24 text-white leading-relaxed placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-colors duration-300"
             rows={2}
-            disabled={inputDisabled}
+            disabled={inputDisabled || reviewBusy}
           />
           <div className="pointer-events-none absolute right-3 top-2 hidden sm:block">
             <Star className="h-4 w-4 text-purple-400" />
@@ -412,7 +481,7 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
                 type="button"
                 data-test-id="chat-main-area-mic-button"
                 onClick={onStartListening}
-                disabled={!isSupported || inputDisabled}
+                disabled={!isSupported || inputDisabled || reviewBusy}
                 aria-label={
                   !isSupported
                     ? 'Microphone unavailable'
@@ -436,14 +505,15 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
               type="button"
               data-test-id="chat-main-area-send-button"
               onClick={onSend}
-              disabled={!inputText.trim() || inputDisabled}
-              aria-label="Send"
+              disabled={!inputText.trim() || inputDisabled || reviewBusy || clarifyBanner?.kind === 'safety_gate'}
+              aria-label={reviewBusy ? 'Checking question' : 'Send'}
               className="flex h-11 w-11 items-center justify-center sm:h-auto sm:w-auto sm:p-1.5 bg-gradient-to-r from-purple-600 to-pink-600 rounded-lg text-white hover:from-purple-700 hover:to-pink-700 focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300"
             >
-              <Send className="w-4 h-4" />
+              {reviewBusy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Send className="w-4 h-4" />}
             </button>
           </div>
         </div>
+        </>
         )}
 
         {/* "Use my location" sits in the header (the page's, or the General Reading modal's), not in this footer */}

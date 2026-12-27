@@ -17,6 +17,7 @@ vi.mock('../UserData', () => ({
   sendChatMessageStream: vi.fn(),
   isChatStreamEnabled: vi.fn(() => false),
   isClarifyEnabled: vi.fn(() => false),
+  reviewClarifyQuestion: vi.fn(),
   answerClarify: vi.fn(),
   confirmClarifyStream: vi.fn(),
   createChat: vi.fn(),
@@ -247,5 +248,140 @@ describe('ChatSection existing conversations', () => {
 
     expect(UserData.createChat).not.toHaveBeenCalled();
     expect(chatAPI.fetchChatMessages).toHaveBeenCalledWith('existing-1');
+  });
+});
+
+describe('ChatSection non-blocking clarify banner & tips', () => {
+  beforeEach(() => {
+    vi.mocked(UserData.fetchUserDetails).mockResolvedValue({
+      success: true,
+      kundli_added: true,
+      queue_status: 'completed',
+    });
+    vi.mocked(UserData.createChat).mockResolvedValue({ id: 'chat-banner' });
+    vi.mocked(UserData.isChatStreamEnabled).mockReturnValue(true);
+    vi.mocked(UserData.isClarifyEnabled).mockReturnValue(true);
+    vi.mocked(UserData.reviewClarifyQuestion).mockReset();
+    vi.mocked(UserData.sendChatMessageStream).mockReset().mockResolvedValue({ answer: 'Reading reply', chatId: 'chat-banner' });
+    vi.mocked(UserData.answerClarify).mockReset();
+    vi.mocked(chatAPI.fetchAllChats).mockResolvedValue([]);
+    vi.mocked(chatAPI.fetchChatMessages).mockResolvedValue([]);
+    setSpeechRecognitionMock();
+  });
+
+  it('fast-passes proceed responses straight to ask-stream without showing any banner', async () => {
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'proceed',
+      runId: 'rev-1',
+      reason: 'clear_technical_query',
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'What is my dasha right now?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[data-test-id="clarify-banner"]')).toBeNull();
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarify: false,
+      clarifyContext: { runId: 'rev-1', dismissed: false, originalQuestion: 'What is my dasha right now?' },
+    });
+  });
+
+  it('shows dismissible ClarifyBanner above textarea and streams unchanged question on Ignore & ask now', async () => {
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'suggest',
+      runId: 'rev-2',
+      suggestion: 'Adding a timeframe (past or upcoming) will sharpen this reading.',
+      chips: [
+        { label: 'Past 2 years', append: 'over the past 2 years', slot: 'horizon', value: 'past_2y' },
+        { label: 'Next 6 months', append: 'over the next 6 months', slot: 'horizon', value: '6m' },
+      ],
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'What does my future look like?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    expect(await screen.findByText(/Quick tip before we read/i)).toBeInTheDocument();
+    expect(input).toHaveValue('What does my future look like?');
+    expect(UserData.sendChatMessageStream).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /Ignore & ask now/i }));
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(UserData.reviewClarifyQuestion).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarify: false,
+      clarifyContext: { runId: 'rev-2', dismissed: true, originalQuestion: 'What does my future look like?' },
+    });
+  });
+
+  it('sends originalQuestion plus selectedChips and addedContextText on Ask with details', async () => {
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'suggest',
+      runId: 'rev-3',
+      suggestion: 'Pick a timeframe or add a brief detail below.',
+      chips: [{ label: 'Past 2 years', append: 'over the past 2 years', slot: 'horizon', value: 'past_2y' }],
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'Why has work felt heavy?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    await screen.findByText(/Quick tip before we read/i);
+    await user.click(screen.getByRole('button', { name: 'Past 2 years' }));
+    await user.type(input, ' especially after my 2024 reorg');
+    await user.click(screen.getByRole('button', { name: /Ask with details/i }));
+
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![0]).toBe('Why has work felt heavy?');
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarify: false,
+      clarifyContext: {
+        runId: 'rev-3',
+        dismissed: false,
+        originalQuestion: 'Why has work felt heavy?',
+        addedContextText: 'especially after my 2024 reorg',
+        selectedChips: [{ slot: 'horizon', label: 'Past 2 years', value: 'past_2y' }],
+      },
+    });
+  });
+
+  it('renders collapsible How to ask tips that populate the textarea on click', async () => {
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+    const details = document.querySelector('[data-test-id="chat-how-to-ask"]') as HTMLDetailsElement;
+    expect(details).not.toBeNull();
+    expect(details.open).toBe(false);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByText(/How to ask for sharper readings/i));
+    await user.click(screen.getByRole('button', { name: /Why was 2022/i }));
+    expect(input).toHaveValue('Why was 2022 so challenging for my career?');
   });
 });
