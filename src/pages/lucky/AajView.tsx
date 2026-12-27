@@ -1,7 +1,32 @@
 /** Aaj: the Hindu day, its ruling, what runs now, the daily timings in order, and the day for this person. */
 import { clock } from '../../lib/luckyApi';
-import type { ForYou, PanchangDay } from '../../lib/panchangApi';
+import type {
+  BeginningOutcome,
+  ForYou,
+  ForYourDayBlock,
+  PanchangDay,
+  PendingFollowUp,
+  WeekFocusTopic,
+} from '../../lib/panchangApi';
+import AlmanacBand from './AlmanacBand';
+import FollowUpCard from './FollowUpCard';
+import ForYourDayCard from './ForYourDayCard';
 import { card, HinduHeading, Marker, span, TimePill } from './panchangParts';
+
+export interface AajViewProps {
+  day: PanchangDay;
+  onOpen: (view: 'panchang' | 'masa') => void;
+  onAddBirth?: () => void;
+  onSetBirthTime?: () => void;
+  forYourDay?: ForYourDayBlock | null;
+  pendingFollowUp?: PendingFollowUp | null;
+  onDismissForYourDay?: (act: string) => Promise<void>;
+  onSeedForYourDay?: (topic: WeekFocusTopic) => Promise<void>;
+  onOutcomeFollowUp?: (id: string, outcome: Exclude<BeginningOutcome, 'pending'>) => Promise<void>;
+  onManagePlans?: () => void;
+  actionBusy?: boolean;
+  isToday?: boolean;
+}
 
 function runningNow(day: PanchangDay) {
   const t = day.nowMin;
@@ -16,8 +41,24 @@ function runningNow(day: PanchangDay) {
   return cho ? { name: `${cho.name} Choghadiya`, line: `${cho.note}.`, until: cho.to, shubh: null } : null;
 }
 
-export default function AajView({ day, onOpen, onAddBirth }: { day: PanchangDay; onOpen: (view: 'panchang' | 'masa') => void; onAddBirth?: () => void }) {
+export default function AajView({
+  day,
+  onOpen,
+  onAddBirth,
+  onSetBirthTime,
+  forYourDay,
+  pendingFollowUp,
+  onDismissForYourDay,
+  onSeedForYourDay,
+  onOutcomeFollowUp,
+  onManagePlans,
+  actionBusy = false,
+  isToday,
+}: AajViewProps) {
   const now = runningNow(day);
+  const abhijit = day.timings.find((t) => t.key === 'abhijit') ?? null;
+  const rahuKaal = day.timings.find((t) => t.key === 'rahu_kaal') ?? null;
+
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="space-y-5">
@@ -30,7 +71,42 @@ export default function AajView({ day, onOpen, onAddBirth }: { day: PanchangDay;
           <button type="button" onClick={() => onOpen('panchang')} className="mt-3 min-h-[44px] text-sm font-medium text-amber-300 underline underline-offset-4">
             The five limbs and what they signify
           </button>
+
+          {(now || abhijit || rahuKaal) && (
+            <div
+              className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs lg:hidden"
+              data-testid="now-key-spans"
+              aria-label="Now and key spans"
+            >
+              {now && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 font-medium">
+                  <span aria-hidden className={`h-2 w-2 rounded-full ${now.shubh === null ? 'bg-white/40' : now.shubh ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                  Now: {now.name}
+                </span>
+              )}
+              {abhijit && (
+                <TimePill shubh={abhijit.held ? null : true}>
+                  {abhijit.held ? `Abhijit (${abhijit.held.toLowerCase()})` : `Abhijit ${span(abhijit)}`}
+                </TimePill>
+              )}
+              {rahuKaal && <TimePill shubh={false}>Rahu Kaal {span(rahuKaal)}</TimePill>}
+            </div>
+          )}
         </section>
+
+        <AlmanacBand day={day} isToday={isToday} />
+
+        {pendingFollowUp && onOutcomeFollowUp && (
+          <FollowUpCard followUp={pendingFollowUp} onOutcome={onOutcomeFollowUp} busy={actionBusy} />
+        )}
+
+        <ForYourDayCard
+          forYourDay={forYourDay}
+          onDismiss={onDismissForYourDay}
+          onSeed={onSeedForYourDay}
+          onManagePlans={onManagePlans}
+          busy={actionBusy}
+        />
 
         <section className={card} aria-labelledby="timings-h">
           <h3 id="timings-h" className="border-b border-white/10 px-5 py-4 text-lg font-semibold">
@@ -65,7 +141,7 @@ export default function AajView({ day, onOpen, onAddBirth }: { day: PanchangDay;
             </p>
           </section>
         )}
-        <ForYouCard you={day.forYou} onAddBirth={onAddBirth} />
+        <ForYouCard you={day.forYou} onAddBirth={onAddBirth} onSetBirthTime={onSetBirthTime ?? onAddBirth} />
         <section className={`${card} p-5`}>
           <h3 className="text-lg font-semibold">Times to begin</h3>
           {day.begin.length === 0 ? (
@@ -89,7 +165,20 @@ export default function AajView({ day, onOpen, onAddBirth }: { day: PanchangDay;
   );
 }
 
-export function ForYouCard({ you, onAddBirth }: { you: ForYou | null; onAddBirth?: () => void }) {
+export function ForYouCard({
+  you,
+  onAddBirth,
+  onSetBirthTime,
+}: {
+  you: ForYou | null;
+  onAddBirth?: () => void;
+  onSetBirthTime?: () => void;
+}) {
+  const balas = you
+    ? [you.chandraBala, you.tara].filter((x): x is NonNullable<typeof x> => x !== null && x !== undefined)
+    : [];
+  const uncertain = Boolean(you?.birthTimeCertainty && you.birthTimeCertainty !== 'exact');
+
   return (
     <section className={`${card} p-5`} data-testid="for-you">
       <h3 className="text-lg font-semibold">For you</h3>
@@ -114,22 +203,53 @@ export function ForYouCard({ you, onAddBirth }: { you: ForYou | null; onAddBirth
               ) : null,
             )}
           </dl>
-          <ul className="mt-4 space-y-2 border-t border-white/10 pt-3 leading-relaxed">
-            {[you.chandraBala, you.tara].map((x) => (
-              <li key={x.line} className="flex gap-2">
-                <Marker shubh={x.good} />
-                <span>{x.line}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-sm text-white/60">Where Chandra stands today</p>
-          <ul className="mt-1 space-y-1 text-sm">
-            {you.houses.map((h) => (
-              <li key={h.from}>
-                <span className="font-medium">House {h.house}</span> from your {h.from === 'Lagna' ? 'Lagna' : `${h.from} Rashi`}: {h.life}
-              </li>
-            ))}
-          </ul>
+
+          {you.dasha?.line && (
+            <p className="mt-2.5 text-sm font-medium text-amber-300" data-testid="for-you-dasha">
+              {you.dasha.line}
+            </p>
+          )}
+
+          {balas.length > 0 && (
+            <ul className="mt-4 space-y-2 border-t border-white/10 pt-3 leading-relaxed">
+              {balas.map((x) => (
+                <li key={x.line} className="flex gap-2">
+                  <Marker shubh={x.good} />
+                  <span>{x.line}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {you.houses.length > 0 && (
+            <>
+              <p className="mt-3 text-sm text-white/60">Where Chandra stands today</p>
+              <ul className="mt-1 space-y-1 text-sm">
+                {you.houses.map((h) => (
+                  <li key={h.from}>
+                    <span className="font-medium">House {h.house}</span> from your {h.from === 'Lagna' ? 'Lagna' : `${h.from} Rashi`}: {h.life}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {uncertain && (
+            <div className="mt-4 border-t border-white/10 pt-3" data-testid="birth-certainty-notice">
+              <p className="text-sm leading-relaxed text-white/75">
+                {you.certaintyNote ?? 'Your birth time is not certain, so your Lagna and houses are not shown.'}
+              </p>
+              {(onSetBirthTime ?? onAddBirth) && (
+                <button
+                  type="button"
+                  onClick={onSetBirthTime ?? onAddBirth}
+                  className="mt-2.5 min-h-[44px] rounded-full border border-white/20 px-4 text-sm font-medium hover:bg-white/5"
+                >
+                  Set birth time
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>
