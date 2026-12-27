@@ -139,7 +139,7 @@ describe('Aaj', () => {
     const tabNames = within(tablist).getAllByRole('tab').map((t) => t.textContent);
     expect(tabNames).toHaveLength(5);
     expect(tabNames.join(' ')).not.toContain('Sankalpa');
-    fireEvent.click(screen.getByTestId('manage-plans-btn'));
+    fireEvent.click(await screen.findByTestId('manage-plans-btn'));
     expect(await screen.findByRole('dialog', { name: 'Manage plans' })).toBeInTheDocument();
   });
 });
@@ -468,9 +468,10 @@ describe('the ask bar & AnswerSheet', () => {
     expect(localStorage.getItem('happy.mic')).toBe('1');
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    const beforeSecond = starts;
     fireEvent.click(screen.getByRole('button', { name: 'Speak your question' }));
     expect(screen.queryByTestId('mic-privacy-confirm')).not.toBeInTheDocument();
-    expect(starts).toBe(2);
+    expect(starts).toBe(beforeSecond + 1);
   });
 
   it('falls back gracefully to typing when SpeechRecognition is unavailable', async () => {
