@@ -13,6 +13,7 @@ vi.mock('../UserData', () => ({
   sendChatMessageStream: vi.fn(),
   isChatStreamEnabled: vi.fn(() => true),
   isClarifyEnabled: vi.fn(() => false),
+  reviewClarifyQuestion: vi.fn(),
   answerClarify: vi.fn(),
   confirmClarifyStream: vi.fn(),
   createChat: vi.fn().mockResolvedValue({ id: 'chat-1' }),

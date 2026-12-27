@@ -6,12 +6,24 @@ import {
   sendChatMessageStream,
   isChatStreamEnabled,
   isClarifyEnabled,
+  reviewClarifyQuestion,
   answerClarify,
   confirmClarifyStream,
   fetchUserDetails,
   createChat,
+  type ClarifyBannerChip,
+  type ClarifyClientContext,
 } from '../UserData';
-import { SUBJECT_CHIPS, shouldSendOnKey, toClarifyView, loadSidebarPrefs, saveSidebarPrefs, browserTimeZone, LOCATION_CRITERION } from './readingUi';
+import {
+  SUBJECT_CHIPS,
+  shouldSendOnKey,
+  toClarifyView,
+  loadSidebarPrefs,
+  saveSidebarPrefs,
+  browserTimeZone,
+  LOCATION_CRITERION,
+  type ClarifyBannerState,
+} from './readingUi';
 import { fetchAllChats, fetchChatMessages, setChatPinned } from './chatAPI';
 import ChatRightSidebar from './ChatRightSidebar';
 import ChatLeftSidebarLayout from './ChatLeftSidebarLayout';
@@ -74,6 +86,10 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
   const [isSidebarOpen, setIsSidebarOpen] = useState(() => loadSidebarPrefs({ leftOpen: false, rightOpen: false }).leftOpen);
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(() => loadSidebarPrefs({ leftOpen: false, rightOpen: false }).rightOpen);
   const [clarifyBusy, setClarifyBusy] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [pendingBanner, setPendingBanner] = useState<ClarifyBannerState | null>(null);
+  const [selectedBannerChips, setSelectedBannerChips] = useState<ClarifyBannerChip[]>([]);
+  const reviewInFlightRef = useRef(false);
   useEffect(() => {
     saveSidebarPrefs({ leftOpen: isSidebarOpen, rightOpen: isRightSidebarOpen });
   }, [isSidebarOpen, isRightSidebarOpen]);
@@ -383,8 +399,12 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
     }
   };
 
-  const handleSendMessage = async () => {
-    const trimmed = inputText.trim();
+  /** Runs a reading stream (or non-streaming GraphQL ask) and appends the user + AI bubbles. */
+  const executeReading = async (
+    displayQuestion: string,
+    opts?: { clarifyContext?: ClarifyClientContext; legacyClarify?: boolean }
+  ) => {
+    const trimmed = displayQuestion.trim();
     if (!trimmed) return;
     partsRunRef.current += 1; // a new question stops any multi-part chain still running
     let continueFrom: { chatId: string | null; parts: NextPart[] } | null = null;
@@ -434,7 +454,9 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
             flusher?.push(delta);
           },
           {
-            clarify: isClarifyEnabled(),
+            clarify: opts?.legacyClarify === true,
+            ...(opts?.clarifyContext ? { clarifyContext: opts.clarifyContext } : {}),
+            ...(focus ? { focus: { subject: focus, parts: [] } } : {}),
             location,
             onEvent: (ev) => {
               if (!mountedRef.current) return;
@@ -456,14 +478,14 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
           }
         );
         flusher.flushSync();
-        if (clarifyingRunId) return; // the card on the message now drives the conversation
+        if (clarifyingRunId) return; // legacy card fallback
         if (mountedRef.current) {
-          setActiveChat(chatId);
+          if (chatId) setActiveChat(chatId);
           setMessages((prev) =>
             prev.map((m) => (m.id === aiPlaceholderId ? { ...m, text: answer } : m))
           );
-          updateSidebarPreview(chatId ?? threadIdAtSend, trimmed);
-          if (nextParts.length) continueFrom = { chatId, parts: nextParts };
+          updateSidebarPreview(chatId || threadIdAtSend, trimmed);
+          if (nextParts.length) continueFrom = { chatId: chatId || threadIdAtSend, parts: nextParts };
         }
       } else {
         const aiText = await sendChatMessage(userMessage.text, activeChat);
@@ -514,6 +536,187 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
     if (continueFrom) await continueParts(trimmed, continueFrom.parts, continueFrom.chatId);
   };
 
+  const handleToggleBannerChip = useCallback((chip: ClarifyBannerChip) => {
+    setSelectedBannerChips((prev) => {
+      const exists = prev.some((c) => c.slot === chip.slot && c.value === chip.value);
+      if (exists) return prev.filter((c) => !(c.slot === chip.slot && c.value === chip.value));
+      // Replace same-slot chip so e.g. picking "Past 2 years" swaps out "Next 6 months" cleanly
+      return [...prev.filter((c) => c.slot !== chip.slot), chip];
+    });
+  }, []);
+
+  /** "Ignore & ask now": dismiss banner and stream the original question unchanged. */
+  const handleBannerIgnore = useCallback(() => {
+    if (!pendingBanner || pendingBanner.kind !== 'suggest') return;
+    const { runId, originalQuestion } = pendingBanner;
+    setPendingBanner(null);
+    setSelectedBannerChips([]);
+    void executeReading(originalQuestion, {
+      clarifyContext: {
+        ...(runId ? { runId } : {}),
+        dismissed: true,
+        originalQuestion,
+      },
+    });
+  }, [pendingBanner]);
+
+  /** "Ask with details": keep original question primary and send selected chips + any extra typed detail. */
+  const handleBannerApply = useCallback(() => {
+    if (!pendingBanner || pendingBanner.kind !== 'suggest') return;
+    const { runId, originalQuestion } = pendingBanner;
+    const chips = selectedBannerChips;
+    const currentDraft = inputText.trim();
+    const origTrimmed = originalQuestion.trim();
+    let addedContextText: string | undefined;
+    if (currentDraft && currentDraft !== origTrimmed) {
+      if (currentDraft.toLowerCase().startsWith(origTrimmed.toLowerCase())) {
+        const suffix = currentDraft.slice(origTrimmed.length).replace(/^[\s,—–:-]+/, '').trim();
+        if (suffix) addedContextText = suffix;
+      } else {
+        addedContextText = currentDraft;
+      }
+    }
+    setPendingBanner(null);
+    setSelectedBannerChips([]);
+    void executeReading(origTrimmed, {
+      clarifyContext: {
+        ...(runId ? { runId } : {}),
+        dismissed: false,
+        originalQuestion: origTrimmed,
+        ...(addedContextText ? { addedContextText } : {}),
+        ...(chips.length
+          ? { selectedChips: chips.map((c) => ({ slot: c.slot, label: c.label, value: c.value })) }
+          : {}),
+      },
+    });
+  }, [pendingBanner, selectedBannerChips, inputText]);
+
+  /** Non-dismissible `child_age` safety gate inside the inline banner. */
+  const handleBannerSafetyAnswer = useCallback(async (value: string) => {
+    if (!pendingBanner || pendingBanner.kind !== 'safety_gate') return;
+    const { runId, originalQuestion } = pendingBanner;
+    setClarifyBusy(true);
+    try {
+      const res = await answerClarify(runId, value, true);
+      if (!mountedRef.current) return;
+      setPendingBanner(null);
+      setSelectedBannerChips([]);
+      if (res.type === 'declined') {
+        const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setInputText('');
+        setMessages((prev) => [
+          ...prev,
+          { id: Date.now().toString(), text: originalQuestion, sender: 'user', timestamp: ts },
+          { id: (Date.now() + 1).toString(), text: res.reply, sender: 'ai', timestamp: ts },
+        ]);
+        return;
+      }
+      await executeReading(originalQuestion, {
+        clarifyContext: {
+          runId,
+          dismissed: false,
+          originalQuestion,
+          childAge: 'adult',
+        },
+      });
+    } catch (err) {
+      if (mountedRef.current) {
+        setPendingBanner(null);
+        const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        setMessages((prev) => [
+          ...prev,
+          { id: Date.now().toString(), text: err instanceof Error ? err.message : 'Something went wrong', sender: 'ai', timestamp: ts },
+        ]);
+      }
+    } finally {
+      if (mountedRef.current) setClarifyBusy(false);
+    }
+  }, [pendingBanner]);
+
+  const handleSendMessage = async () => {
+    if (pendingBanner) {
+      if (pendingBanner.kind === 'safety_gate') return;
+      const hasEdits = inputText.trim() !== pendingBanner.originalQuestion.trim();
+      if (selectedBannerChips.length > 0 || hasEdits) handleBannerApply();
+      else handleBannerIgnore();
+      return;
+    }
+    const trimmed = inputText.trim();
+    if (!trimmed || reviewInFlightRef.current) return;
+
+    // Non-blocking inline Clarify review (docs/reading-engine/98)
+    if (isChatStreamEnabled() && isClarifyEnabled() && !focus) {
+      reviewInFlightRef.current = true;
+      setReviewBusy(true);
+      try {
+        const review = await reviewClarifyQuestion(trimmed);
+        if (!mountedRef.current) return;
+        if (review.action === 'declined') {
+          const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          setInputText('');
+          setMessages((prev) => [
+            ...prev,
+            { id: Date.now().toString(), text: trimmed, sender: 'user', timestamp: ts },
+            { id: (Date.now() + 1).toString(), text: review.reply, sender: 'ai', timestamp: ts },
+          ]);
+          return;
+        }
+        if (review.action === 'safety_gate') {
+          setPendingBanner({
+            kind: 'safety_gate',
+            runId: review.runId,
+            originalQuestion: trimmed,
+            criterion: review.criterion,
+            question: review.question,
+            chips: review.chips,
+          });
+          setSelectedBannerChips([]);
+          return;
+        }
+        if (review.action === 'suggest') {
+          setPendingBanner({
+            kind: 'suggest',
+            runId: review.runId,
+            originalQuestion: trimmed,
+            suggestion: review.suggestion,
+            chips: review.chips,
+          });
+          setSelectedBannerChips([]);
+          return;
+        }
+        // `proceed`: immediately stream without showing any banner
+        setReviewBusy(false);
+        reviewInFlightRef.current = false;
+        await executeReading(trimmed, {
+          clarifyContext: {
+            ...(review.runId ? { runId: review.runId } : {}),
+            dismissed: false,
+            originalQuestion: trimmed,
+          },
+        });
+        return;
+      } catch (err) {
+        if (err instanceof QuotaExhaustedError) {
+          if (mountedRef.current) {
+            if (err.usage) setPlan(err.usage);
+            else void refreshPlan();
+          }
+          return;
+        }
+        // Fail open to direct reading if review threw unexpectedly
+        setReviewBusy(false);
+        reviewInFlightRef.current = false;
+        await executeReading(trimmed);
+        return;
+      } finally {
+        reviewInFlightRef.current = false;
+        if (mountedRef.current) setReviewBusy(false);
+      }
+    }
+
+    await executeReading(trimmed);
+  };
+
   // Enter sends, Shift+Enter is a new line (chat-interface-review §3.4)
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (shouldSendOnKey(e as unknown as { key: string; shiftKey: boolean; nativeEvent: { isComposing?: boolean } })) {
@@ -543,8 +746,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
     }
   };
 
-  /** "Yes, read it": stream the reading into the same message. */
-  const handleClarifyConfirm = async (messageId: string, runId: string) => {
+  /** "Yes, read it" (or "Skip & ask as is"): stream the reading into the same message. */
+  const handleClarifyConfirm = async (messageId: string, runId: string, skip = false) => {
     const question = messages.find((m) => m.id === messageId)?.clarifyQuestion ?? '';
     partsRunRef.current += 1;
     let nextParts: NextPart[] = [];
@@ -568,7 +771,7 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
           flusher.push(delta);
         },
         {
-          ...(focus ? { focus: { subject: focus, parts: [] } } : {}),
+          ...(skip ? { skip: true } : {}),
           location: currentLocation(),
           onEvent: (ev) => {
             if (!mountedRef.current) return;
@@ -620,6 +823,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
   };
 
   const handleNewChat = async () => {
+    setPendingBanner(null);
+    setSelectedBannerChips([]);
     try {
       const { id } = await createChat(category);
       const newChat: SidebarChatRow = {
@@ -678,6 +883,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
   const handleChatSelect = (chatId: string) => {
     if (isTyping || streamingMessageId || historyLoading || !chatCreationDone) return;
     if (chatId !== activeChat) {
+      setPendingBanner(null);
+      setSelectedBannerChips([]);
       setActiveChat(chatId);
       void loadChatHistory(chatId);
     }
@@ -815,8 +1022,16 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
         inputBlockedCard={plan && isExhausted(plan) && !isTyping ? <UpgradeCard plan={plan} /> : undefined}
         clarifyBusy={clarifyBusy}
         onClarifyAnswer={(id, runId, value, viaChip) => void handleClarifyAnswer(id, runId, value, viaChip)}
-        onClarifyConfirm={(id, runId) => void handleClarifyConfirm(id, runId)}
+        onClarifyConfirm={(id, runId) => void handleClarifyConfirm(id, runId, false)}
+        onClarifySkip={(id, runId) => void handleClarifyConfirm(id, runId, true)}
         onClarifyChange={handleClarifyChange}
+        clarifyBanner={pendingBanner}
+        selectedBannerChips={selectedBannerChips}
+        reviewBusy={reviewBusy}
+        onToggleBannerChip={handleToggleBannerChip}
+        onBannerApply={handleBannerApply}
+        onBannerIgnore={handleBannerIgnore}
+        onBannerSafetyAnswer={(value) => void handleBannerSafetyAnswer(value)}
         questionLocationStatus={questionLocationStatus}
         onChangeQuestionLocation={() => void reaskLocation()}
         placeholder={placeholder}

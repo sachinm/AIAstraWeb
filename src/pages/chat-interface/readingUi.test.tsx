@@ -108,6 +108,26 @@ describe('ClarifyCard', () => {
     fireEvent.click(screen.getByText('Same as birth place'));
     expect(onChip).toHaveBeenCalledWith('same_as_birth', 'Same as birth place');
   });
+  it('shows Skip & ask as is when onSkip is provided, except on child_age safety gate', () => {
+    const onSkip = vi.fn();
+    const { rerender } = render(
+      <ClarifyCard view={view} onChip={vi.fn()} onText={vi.fn()} onConfirm={vi.fn()} onChange={vi.fn()} onSkip={onSkip} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Skip & ask as is/i }));
+    expect(onSkip).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ClarifyCard
+        view={{ ...view, criterion: 'child_age', question: 'Is your child 18 or older?' }}
+        onChip={vi.fn()}
+        onText={vi.fn()}
+        onConfirm={vi.fn()}
+        onChange={vi.fn()}
+        onSkip={onSkip}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Skip & ask as is/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('location helpers', () => {
