@@ -1,14 +1,15 @@
 /**
  * Happy Hours: the person's own Panchang (server docs/happy-hours/02). Aaj, the five limbs, the muhurtas, thirty days,
- * the twelve houses, and their plans, for the place they are in. The traditional names lead (Sachin, 2026-12-26); a short
- * gloss sits under each. The ask bar stays under every screen.
+ * and the twelve houses, for the place they are in, with Sankalpa management in a slide-over drawer. The traditional
+ * names lead (Sachin, 2026-12-26); a short gloss sits under each. The ask bar stays under every screen.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Settings } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   addLuckyPick,
   clock,
+  clockStyle,
   fetchLuckyRange,
   fetchLuckySetup,
   patchLuckyPick,
@@ -27,7 +28,23 @@ import {
 import { track } from '../../lib/events';
 import AskModal from '../../components/AskModal';
 import type { User } from '../../App';
-import { addDays, fetchDay, fetchMonth, type Graha, type MonthDay, type PanchangDay } from '../../lib/panchangApi';
+import {
+  addDays,
+  dismissForYourDay,
+  fetchDay,
+  fetchMonth,
+  seedForYourDay,
+  submitOutcome,
+  type BeginningOutcome,
+  type BirthTimeCertainty,
+  type ForYourDayBlock,
+  type Graha,
+  type MonthDay,
+  type PanchangDay,
+  type PanchangView as Tab,
+  type PendingFollowUp,
+  type WeekFocusTopic,
+} from '../../lib/panchangApi';
 import AajView from './AajView';
 import AskBar from './AskBar';
 import { movedTo } from './devicePlace';
@@ -43,14 +60,12 @@ const panel = 'glass glass-lift rounded-2xl p-4 sm:p-5';
 const chipBase = 'inline-flex min-h-[44px] items-center gap-2 rounded-full border px-4 text-sm transition-colors';
 const SURFACE = 'lucky';
 
-type Tab = 'aaj' | 'panchang' | 'muhurta' | 'masa' | 'bhava' | 'plans';
 const TABS: Array<{ key: Tab; label: string; gloss: string }> = [
   { key: 'aaj', label: 'Aaj', gloss: 'Today' },
   { key: 'panchang', label: 'Panchang', gloss: 'Five limbs' },
   { key: 'muhurta', label: 'Muhurta', gloss: 'Hours' },
   { key: 'masa', label: 'Masa', gloss: 'Thirty days' },
   { key: 'bhava', label: 'Bhava', gloss: 'Houses' },
-  { key: 'plans', label: 'Sankalpa', gloss: 'Your plans' },
 ];
 type View = 'today' | 'calendar';
 type Week = 'last' | 'this' | 'next';
@@ -71,8 +86,20 @@ export default function LuckyTimesPage() {
   const [date, setDate] = useState<string | undefined>(undefined);
   const [today, setToday] = useState<string | null>(null);
   const [day, setDay] = useState<PanchangDay | null>(null);
-  const [month, setMonth] = useState<{ days: MonthDay[]; slow: Graha[] | null; loading: boolean }>({ days: [], slow: null, loading: false });
+  const [dayPlace, setDayPlace] = useState<string | null>(null);
+  const [forYourDay, setForYourDay] = useState<ForYourDayBlock | null>(null);
+  const [pendingFollowUp, setPendingFollowUp] = useState<PendingFollowUp | null>(null);
+  const [slowDay, setSlowDay] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [month, setMonth] = useState<{
+    days: MonthDay[];
+    slow: Graha[] | null;
+    birthTimeCertainty?: BirthTimeCertainty;
+    bhavaNote?: string | null;
+    loading: boolean;
+  }>({ days: [], slow: null, loading: false });
   const [placeOpen, setPlaceOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [, restyle] = useState(0);
   const navigate = useNavigate();
@@ -95,23 +122,53 @@ export default function LuckyTimesPage() {
       .catch(() => setError('We could not open your Panchang. Try again in a moment.'));
   }, []);
 
+  const loadDay = useCallback(
+    (quiet: boolean) =>
+      fetchDay(date)
+        .then((r) => {
+          setDay(r.day);
+          setToday(r.today);
+          setDayPlace(r.place);
+          setForYourDay(r.forYourDay ?? null);
+          setPendingFollowUp(r.pendingFollowUp ?? null);
+          setSlowDay(false);
+          setError(null);
+        })
+        .catch(() => {
+          if (!quiet) {
+            setSlowDay(false);
+            setError('This day could not be prepared. Try again in a moment.');
+          }
+        }),
+    [date],
+  );
+
   // the day on screen; today's is read again each minute so what is running stays true
   useEffect(() => {
     if (!place) return;
     let live = true;
-    const load = (quiet: boolean) =>
-      fetchDay(date)
+    const run = (quiet: boolean) => {
+      if (!live) return;
+      void fetchDay(date)
         .then((r) => {
           if (!live) return;
           setDay(r.day);
           setToday(r.today);
+          setDayPlace(r.place);
+          setForYourDay(r.forYourDay ?? null);
+          setPendingFollowUp(r.pendingFollowUp ?? null);
+          setSlowDay(false);
           setError(null);
         })
         .catch(() => {
-          if (live && !quiet) setError('This day could not be prepared. Try again in a moment.');
+          if (live && !quiet) {
+            setSlowDay(false);
+            setError('This day could not be prepared. Try again in a moment.');
+          }
         });
-    void load(false);
-    const timer = date && date !== today ? null : setInterval(() => void load(true), 60_000);
+    };
+    run(false);
+    const timer = date && date !== today ? null : setInterval(() => run(true), 60_000);
     return () => {
       live = false;
       if (timer) clearInterval(timer);
@@ -119,6 +176,26 @@ export default function LuckyTimesPage() {
     // `today` only decides whether to keep refreshing; it must not reload the day
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [place, date]);
+
+  // show a quiet progress note if preparing a city's first day takes more than 5 seconds
+  useEffect(() => {
+    if (!place || day || error) {
+      setSlowDay(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowDay(true), 5_000);
+    return () => clearTimeout(timer);
+  }, [place, day, error, date]);
+
+  // refresh today's ForYourDay & follow-up when AnswerSheet saves a beginning
+  useEffect(() => {
+    if (!place) return;
+    const onSaved = () => {
+      void loadDay(true);
+    };
+    window.addEventListener('happy:beginning-saved', onSaved);
+    return () => window.removeEventListener('happy:beginning-saved', onSaved);
+  }, [place, loadDay]);
 
   // thirty days, ten at a time, when a screen first needs them
   const needMonth = tab === 'masa' || tab === 'bhava';
@@ -130,7 +207,13 @@ export default function LuckyTimesPage() {
       try {
         const first = await fetchMonth();
         if (!live) return;
-        setMonth({ days: first.days, slow: first.slow, loading: true });
+        setMonth({
+          days: first.days,
+          slow: first.slow,
+          birthTimeCertainty: first.birthTimeCertainty,
+          bhavaNote: first.bhavaNote,
+          loading: true,
+        });
         for (const n of [10, 20]) {
           const next = await fetchMonth(addDays(first.today, n));
           if (!live) return;
@@ -150,6 +233,8 @@ export default function LuckyTimesPage() {
   const placed = (key: string, name: string | null) => {
     setPlaceOpen(false);
     setDay(null);
+    setForYourDay(null);
+    setPendingFollowUp(null);
     setDate(undefined);
     setError(null);
     setSetup((s) => (s ? { ...s, place: key, placeName: name } : s));
@@ -163,20 +248,68 @@ export default function LuckyTimesPage() {
     if (s.date) setDate(s.date);
   }, []);
 
+  const handleDismissForYourDay = async (act: string) => {
+    setActionBusy(true);
+    try {
+      await dismissForYourDay(act);
+      setForYourDay((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.act !== act) } : prev));
+      void loadDay(true);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSeedForYourDay = async (topic: WeekFocusTopic) => {
+    setActionBusy(true);
+    try {
+      const res = await seedForYourDay(topic);
+      setForYourDay(res.forYourDay);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleOutcomeFollowUp = async (id: string, outcome: Exclude<BeginningOutcome, 'pending'>) => {
+    setActionBusy(true);
+    try {
+      await submitOutcome(id, outcome);
+      setPendingFollowUp(null);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   if (setup === undefined && !error) return <LoadingVeil fullScreen testId="lucky-loading" />;
-  if (setup === null) return <div className={`${panel} m-4 text-white/80`}>Happy Hour(s) (Panchang) is coming soon.</div>;
+  if (setup === null) return <div className={`${panel} m-4 text-white/80`}>Happy Hours is coming soon.</div>;
 
   const last = today ? addDays(today, 29) : null;
   const dayTab = tab === 'aaj' || tab === 'panchang' || tab === 'muhurta';
+  const cityLabel =
+    setup?.placeName?.replace(/, [A-Z]{2}$/, '') ||
+    dayPlace?.replace(/^Near\s+/i, '') ||
+    'Set place';
+
   return (
     <div className="flex min-h-full w-full flex-col text-white" data-testid="lucky-page">
-      <div className="w-full flex-1 px-4 pb-8 pt-4 sm:px-6 lg:px-10">
-        <div className="mb-2 flex items-center justify-between gap-3 sm:mb-4">
-          <h1 className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-xl font-bold text-transparent sm:text-3xl">Happy Hour(s) (Panchang)</h1>
-          <button type="button" aria-label="Settings" onClick={() => setPlaceOpen(true)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/80">
-            <Settings size={18} aria-hidden />
+      <div className="w-full flex-1 px-4 pb-28 pt-4 sm:px-6 lg:px-10">
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-3 sm:mb-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Happy Hours</h1>
+            <p className="text-xs text-white/60 sm:text-sm">Personal Panchang &amp; Muhurta</p>
+          </div>
+          <button
+            type="button"
+            data-testid="location-pill"
+            aria-label="Change place and clock settings"
+            onClick={() => setPlaceOpen(true)}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 text-sm font-medium text-white/90 hover:border-amber-400/60"
+          >
+            <span className="max-w-[10rem] truncate sm:max-w-[16rem]">{cityLabel}</span>
+            <span aria-hidden className="text-white/40">·</span>
+            <span className="tabular-nums text-amber-300">{clockStyle()}h</span>
+            <span aria-hidden className="text-xs text-white/60">▾</span>
           </button>
-        </div>
+        </header>
 
         {setup?.place && (
           <>
@@ -208,17 +341,52 @@ export default function LuckyTimesPage() {
         )}
 
         {error && <div role="alert" className={`${panel} mb-4 text-amber-200`}>{error}</div>}
-        {setup?.place && dayTab && !day && !error && <p role="status" className="text-white/70">Preparing the Panchang for your place…</p>}
-        {day && tab === 'aaj' && <AajView day={day} onOpen={(v) => setTab(v)} onAddBirth={() => navigate('/profile')} />}
+        {setup?.place && dayTab && !day && !error && (
+          <p role="status" className="text-white/70" data-testid="day-loading">
+            {slowDay
+              ? 'Still reckoning sunrise and muhurtas for this city — this first check can take a little longer…'
+              : 'Preparing the Panchang for your place…'}
+          </p>
+        )}
+        {day && tab === 'aaj' && (
+          <AajView
+            day={day}
+            onOpen={(v) => setTab(v)}
+            onAddBirth={() => navigate('/profile')}
+            onSetBirthTime={() => navigate('/profile')}
+            forYourDay={forYourDay}
+            pendingFollowUp={pendingFollowUp}
+            onDismissForYourDay={handleDismissForYourDay}
+            onSeedForYourDay={handleSeedForYourDay}
+            onOutcomeFollowUp={handleOutcomeFollowUp}
+            onManagePlans={() => setPlansOpen(true)}
+            actionBusy={actionBusy}
+            isToday={!date || date === today}
+          />
+        )}
         {day && tab === 'panchang' && <PanchangView day={day} />}
         {day && tab === 'muhurta' && <MuhurtaView day={day} />}
         {tab === 'masa' && <MasaView days={month.days} loading={month.loading} today={today ?? ''} onOpen={openDay} />}
-        {tab === 'bhava' && <BhavaView days={month.days} slow={month.slow} loading={month.loading} onOpen={openDay} />}
-        {tab === 'plans' && setup?.place && <PlansPanel setup={setup} setSetup={setSetup} />}
+        {tab === 'bhava' && (
+          <BhavaView
+            days={month.days}
+            slow={month.slow}
+            loading={month.loading}
+            onOpen={openDay}
+            birthTimeCertainty={month.birthTimeCertainty}
+            bhavaNote={month.bhavaNote}
+            onSetBirthTime={() => navigate('/profile')}
+          />
+        )}
       </div>
 
-      {setup?.place && <AskBar date={dayTab ? day?.date : undefined} onShow={show} onChat={() => setChatOpen(true)} />}
+      {setup?.place && <AskBar date={dayTab ? day?.date : undefined} onShow={show} onChat={() => setChatOpen(true)} quota={setup.quota} />}
       {chatOpen && <AskModal user={{} as User} category="lucky" onClose={() => setChatOpen(false)} />}
+      {plansOpen && setup?.place && (
+        <Sheet title="Manage plans" onClose={() => setPlansOpen(false)}>
+          <PlansPanel setup={setup} setSetup={setSetup} onChanged={() => void loadDay(true)} />
+        </Sheet>
+      )}
       {placeOpen && setup && (
         <PlaceSheet
           places={setup.places}
@@ -245,7 +413,15 @@ export default function LuckyTimesPage() {
 const arrow = 'inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 disabled:opacity-40';
 
 /** The person's plans, each with its own times under the rules of the day. */
-function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch<SetStateAction<LuckySetup | null | undefined>> }) {
+function PlansPanel({
+  setup,
+  setSetup,
+  onChanged,
+}: {
+  setup: LuckySetup;
+  setSetup: Dispatch<SetStateAction<LuckySetup | null | undefined>>;
+  onChanged?: () => void;
+}) {
   const [range, setRange] = useState<LuckyRange | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>('today');
@@ -264,7 +440,7 @@ function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch
   const loadRange = useCallback(async () => {
     try {
       setRange(await fetchLuckyRange());
-    } catch (e) {
+    } catch {
       setError('We could not load your times. Try again in a moment.');
     }
   }, []);
@@ -292,6 +468,7 @@ function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch
     updatePick(id, r.pick);
     if (scenarios.get(id)?.ask) setAsking(id);
     void loadRange();
+    onChanged?.();
   };
 
   const answer = async (id: string, kind: string, value: string) => {
@@ -299,6 +476,7 @@ function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch
     track('scenario_answer', SURFACE, id, { kind, value });
     updatePick(id, { answers: { ...(setup.picks.find((p) => p.scenario === id)?.answers ?? {}), [kind]: value } });
     setAsking(null);
+    onChanged?.();
   };
 
   const toggle = async (p: Pick) => {
@@ -307,6 +485,7 @@ function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch
     track('scenario_layer_toggle', SURFACE, p.scenario, { shown });
     await patchLuckyPick(p.scenario, { shown }).catch(() => null);
     void loadRange();
+    onChanged?.();
   };
 
   const remove = async (id: string) => {
@@ -314,6 +493,7 @@ function PlansPanel({ setup, setSetup }: { setup: LuckySetup; setSetup: Dispatch
     track('scenario_remove', SURFACE, id);
     await removeLuckyPick(id).catch(() => null);
     void loadRange();
+    onChanged?.();
   };
 
   const openWhy = (title: string, when: string, groups: WhyGroups, target: string) => {
@@ -410,7 +590,7 @@ function AddButton(props: { open: boolean; setOpen: (o: boolean) => void; groups
         aria-haspopup="menu"
         aria-expanded={props.open}
         onClick={() => props.setOpen(!props.open)}
-        className={`${chipBase} border-purple-400/60 bg-gradient-to-r from-purple-600 to-pink-600 font-medium text-white`}
+        className={`${chipBase} border-amber-400 bg-amber-500 font-semibold text-black`}
       >
         + {props.compact ? 'Add' : 'Add a plan'}
       </button>

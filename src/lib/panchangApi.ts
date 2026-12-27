@@ -1,6 +1,21 @@
 /** The personal Panchang (server docs/happy-hours/02). Every value and ruling is the server's; nothing is computed here. */
 import { request } from './luckyApi';
 
+declare module './luckyApi' {
+  interface LuckySetup {
+    quota?: { remaining: number | null; limit: number | null } | null;
+  }
+}
+
+export type BirthTimeCertainty = 'exact' | 'approximate' | 'unknown';
+export type BeginningOutcome = 'pending' | 'well' | 'not_as_hoped' | 'skipped' | 'opt_out';
+export type WeekFocusTopic = 'work' | 'purchase' | 'journey' | 'study' | 'none';
+
+export interface DashaSummary {
+  lords: string[];
+  line: string;
+}
+
 export interface Span {
   from: number;
   to: number;
@@ -38,16 +53,20 @@ export interface Ruling {
   verdict: 'begin' | 'after' | 'none';
   by: string | null;
   line: string;
+  suits?: string | null;
   best: Favour | null;
 }
 export interface ForYou {
-  rashi: string;
-  lagna: string;
+  rashi: string | null;
+  lagna: string | null;
   surya: string | null;
-  star: string;
-  chandraBala: { house: number; line: string; good: boolean | null };
-  tara: { name: string; line: string; good: boolean | null };
+  star: string | null;
+  chandraBala: { house: number; line: string; good: boolean | null } | null;
+  tara: { name: string; line: string; good: boolean | null } | null;
   houses: Array<{ from: 'Lagna' | 'Chandra' | 'Surya'; house: number; life: string }>;
+  dasha?: DashaSummary | null;
+  birthTimeCertainty?: BirthTimeCertainty;
+  certaintyNote?: string | null;
 }
 export interface HinduDate {
   amanta: { number: number; name: string };
@@ -94,7 +113,7 @@ export interface MonthDay {
   rahuKaal: Span | null;
   ruling: Ruling;
   begin: Favour[];
-  you: { chandra: number; good: boolean | null; tara: string; taraGood: boolean | null; lagna: number } | null;
+  you: { chandra: number | null; good: boolean | null; tara: string | null; taraGood: boolean | null; lagna: number | null } | null;
 }
 export interface Graha {
   graha: string;
@@ -109,7 +128,80 @@ export interface MonthPage {
   days: MonthDay[];
   missing: string[];
   slow: Graha[] | null;
+  birthTimeCertainty?: BirthTimeCertainty;
+  bhavaNote?: string | null;
 }
+export type MonthResult = MonthPage;
+
+export interface ForYourDayItem {
+  act: string;
+  label: string;
+  reason: string;
+  planned?: { id: string; from: number; to: number; windowName: string };
+  windows: Array<{ name: string; from: number; to: number }>;
+  caution: string | null;
+  clear: boolean;
+}
+export interface ForYourDayBlock {
+  items: ForYourDayItem[];
+  askFocus: boolean;
+  closedNote: string | null;
+}
+export interface PendingFollowUp {
+  id: string;
+  act: string;
+  actLabel: string;
+  date: string;
+  windowName: string;
+  from: number;
+  to: number;
+  prompt: string;
+}
+export interface RememberOffer {
+  act: string;
+  actLabel: string;
+  date: string;
+  from: number;
+  to: number;
+  windowName: string;
+}
+export interface MuhurtaCardRow {
+  label: string;
+  detail?: string | null;
+  date?: string | null;
+  from?: number | null;
+  to?: number | null;
+  timeText: string;
+  shubh: boolean | null;
+}
+export interface MuhurtaCard {
+  kind: 'timing' | 'limb' | 'day' | 'shortlist';
+  title: string;
+  subtitle?: string | null;
+  rows: MuhurtaCardRow[];
+}
+export interface WhyRuleItem {
+  name: string;
+  detail: string;
+  source: string;
+}
+export interface QuotaNotice {
+  uses: 0 | 1;
+  remaining: number | null;
+  limit: number | null;
+  line: string | null;
+}
+export type AskTier = 'policy' | 'deterministic' | 'ai';
+
+export interface DayResponse {
+  status?: 'ok';
+  place: string;
+  today: string;
+  day: PanchangDay;
+  forYourDay?: ForYourDayBlock;
+  pendingFollowUp?: PendingFollowUp | null;
+}
+
 export type PanchangView = 'aaj' | 'panchang' | 'muhurta' | 'masa' | 'bhava';
 export interface AskContext {
   act?: string | null;
@@ -122,11 +214,37 @@ export interface AskReply {
   show?: { view: PanchangView; date?: string };
   context: AskContext;
   handoff?: boolean;
+  tier?: AskTier;
+  card?: MuhurtaCard | null;
+  why?: WhyRuleItem[];
+  rememberOffer?: RememberOffer | null;
+  quotaNotice?: QuotaNotice;
+  confirmQuotaRequired?: boolean;
 }
 
-export const fetchDay = (date?: string) => request<{ place: string; today: string; day: PanchangDay }>('GET', `/api/lucky/day${date ? `?date=${date}` : ''}`);
+export const fetchDay = (date?: string) => request<DayResponse>('GET', `/api/lucky/day${date ? `?date=${date}` : ''}`);
 export const fetchMonth = (from?: string) => request<MonthPage>('GET', `/api/lucky/month${from ? `?from=${from}` : ''}`);
-export const askPanchang = (body: { text: string; date?: string; context?: AskContext }) => request<AskReply>('POST', '/api/lucky/ask', body);
+export const askPanchang = (body: { text: string; date?: string; context?: AskContext; confirmQuota?: boolean }) =>
+  request<AskReply>('POST', '/api/lucky/ask', body);
+
+export const saveBeginning = (offer: RememberOffer) =>
+  request<{ id: string; saved: true }>('POST', '/api/lucky/beginnings', {
+    act: offer.act,
+    actLabel: offer.actLabel,
+    date: offer.date,
+    fromMin: offer.from,
+    toMin: offer.to,
+    windowName: offer.windowName,
+  });
+
+export const submitOutcome = (id: string, outcome: Exclude<BeginningOutcome, 'pending'>) =>
+  request<{ ok: true }>('PATCH', `/api/lucky/beginnings/${encodeURIComponent(id)}/outcome`, { outcome });
+
+export const dismissForYourDay = (act: string) =>
+  request<void>('POST', '/api/lucky/for-your-day/dismiss', { act });
+
+export const seedForYourDay = (topic: WeekFocusTopic) =>
+  request<{ forYourDay: ForYourDayBlock }>('POST', '/api/lucky/for-your-day/seed', { topic });
 
 export const addDays = (iso: string, n: number): string => {
   const d = new Date(`${iso}T00:00:00Z`);
