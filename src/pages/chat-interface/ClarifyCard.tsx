@@ -8,13 +8,15 @@ export interface ClarifyCardProps {
   onText: (text: string) => void;
   onConfirm: () => void;
   onChange: () => void;
+  /** Optional 1-click escape hatch for legacy clarify cards (omitted on non-dismissible child_age gate). */
+  onSkip?: () => void;
 }
 
 /**
  * The clarify agent's card (docs/reading-engine/17): one short question with tappable options and a free-text box, or
  * the exact query to confirm. A declined reply is shown as plain text with nothing to tap.
  */
-const ClarifyCard: React.FC<ClarifyCardProps> = ({ view, busy = false, onChip, onText, onConfirm, onChange }) => {
+const ClarifyCard: React.FC<ClarifyCardProps> = ({ view, busy = false, onChip, onText, onConfirm, onChange, onSkip }) => {
   const [text, setText] = useState('');
   if (view.type === 'declined') {
     return (
@@ -91,6 +93,19 @@ const ClarifyCard: React.FC<ClarifyCardProps> = ({ view, busy = false, onChip, o
             Send
           </button>
         </form>
+      )}
+      {onSkip && view.criterion !== 'child_age' && (
+        <div className="pt-1">
+          <button
+            type="button"
+            data-test-id="clarify-skip"
+            disabled={busy}
+            onClick={onSkip}
+            className="text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50"
+          >
+            Skip &amp; ask as is
+          </button>
+        </div>
       )}
     </div>
   );

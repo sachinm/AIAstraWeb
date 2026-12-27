@@ -82,6 +82,7 @@ async function consumeChatAskSse(
   let answer = '';
   let chatId = '';
   let clarifyingRunId = '';
+  let gotDone = false;
 
   const processEventBlock = (block: string) => {
     for (const line of block.split('\n')) {
@@ -101,6 +102,7 @@ async function consumeChatAskSse(
       } else if (ev.type === 'start') {
         /* server opened stream; no UI action */
       } else if (ev.type === 'done') {
+        gotDone = true;
         if (typeof ev.answer === 'string') answer = ev.answer;
         if (typeof ev.chatId === 'string') chatId = ev.chatId;
         // the clarify agent asked a question instead of answering; the reading follows after confirm
@@ -147,7 +149,7 @@ async function consumeChatAskSse(
   }
 
   if (clarifyingRunId) return { answer: '', chatId: '', clarifyingRunId };
-  if (!chatId) throw new Error('Stream ended without completion');
+  if (!chatId && !(gotDone && answer)) throw new Error('Stream ended without completion');
   return { answer, chatId };
 }
 
@@ -171,6 +173,136 @@ export function locationFields(location: QuestionLocationFields | null | undefin
   return { lat: location.lat, lon: location.lon, ...(location.tz ? { tz: location.tz } : {}) };
 }
 
+/** Quick-select chip returned by `POST /api/chat/clarify-review`. */
+export interface ClarifyBannerChip {
+  label: string;
+  append: string;
+  slot: 'horizon' | 'bucket' | 'sub_bucket' | 'sibling' | 'subject_person' | 'context';
+  value: string;
+}
+
+/** Optional secondary context sent with `POST /api/chat/ask-stream` after the inline banner. */
+export interface ClarifyClientContext {
+  runId?: string;
+  dismissed?: boolean;
+  originalQuestion?: string;
+  addedContextText?: string;
+  selectedChips?: Array<{ slot: string; label: string; value: string }>;
+  childAge?: 'adult' | 'minor';
+}
+
+export type ClarifyReviewResult =
+  | {
+      action: 'proceed';
+      runId: string;
+      reason?: string;
+      detected?: {
+        bucket: string;
+        timeDirection: 'past' | 'present' | 'future' | 'mixed' | 'unspecified';
+        isTechnicalAstrology: boolean;
+      };
+      ms?: number;
+    }
+  | {
+      action: 'suggest';
+      runId: string;
+      reason?: string;
+      suggestion: string;
+      chips: ClarifyBannerChip[];
+      detected?: {
+        bucket: string;
+        timeDirection: 'past' | 'present' | 'future' | 'mixed' | 'unspecified';
+        isTechnicalAstrology: boolean;
+      };
+      ms?: number;
+    }
+  | {
+      action: 'safety_gate';
+      runId: string;
+      criterion: 'child_age';
+      question: string;
+      chips: Array<{ label: string; value: string }>;
+      ms?: number;
+    }
+  | {
+      action: 'declined';
+      category?: string;
+      reply: string;
+      ms?: number;
+    };
+
+/**
+ * Non-blocking single-turn clarify review (`POST /api/chat/clarify-review`).
+ * Never deducts a question credit; fails open to `{ action: 'proceed' }` on network or 5xx errors
+ * so clarification can never block a reading.
+ */
+export const reviewClarifyQuestion = async (
+  question: string,
+  options?: { signal?: AbortSignal }
+): Promise<ClarifyReviewResult> => {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  if (!token) throw new Error('Not authenticated');
+  const body = JSON.stringify({ question });
+  const headers = await buildApiHeaders({ token, body, method: 'POST' });
+  try {
+    const res = await fetch(chatApiUrl('/api/chat/clarify-review'), {
+      method: 'POST',
+      headers,
+      body,
+      signal: options?.signal,
+    });
+    if (res.status === 401) throw new Error('Not authenticated');
+    if (res.status === 402) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string; usage?: PlanStatus };
+      throw new QuotaExhaustedError(j.usage ?? null, j.error);
+    }
+    if (res.status === 400 || res.status === 409) {
+      const j = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new ChatStreamError(res.status, typeof j.error === 'string' ? j.error : null, j.error || 'Bad request');
+    }
+    if (!res.ok) {
+      return { action: 'proceed', runId: '', reason: `http_${res.status}_fail_open`, ms: 0 };
+    }
+    const data = (await res.json()) as Partial<ClarifyReviewResult>;
+    if (data.action === 'declined' && typeof data.reply === 'string') {
+      return { action: 'declined', category: data.category, reply: data.reply, ms: data.ms };
+    }
+    if (data.action === 'safety_gate' && typeof data.runId === 'string' && typeof data.question === 'string') {
+      return {
+        action: 'safety_gate',
+        runId: data.runId,
+        criterion: 'child_age',
+        question: data.question,
+        chips: Array.isArray(data.chips) ? data.chips : [],
+        ms: data.ms,
+      };
+    }
+    if (data.action === 'suggest' && typeof data.runId === 'string' && typeof data.suggestion === 'string') {
+      return {
+        action: 'suggest',
+        runId: data.runId,
+        reason: data.reason,
+        suggestion: data.suggestion,
+        chips: Array.isArray(data.chips) ? data.chips : [],
+        detected: data.detected,
+        ms: data.ms,
+      };
+    }
+    return {
+      action: 'proceed',
+      runId: typeof data.runId === 'string' ? data.runId : '',
+      reason: data.reason,
+      detected: data.detected,
+      ms: data.ms,
+    };
+  } catch (err) {
+    if (err instanceof QuotaExhaustedError || err instanceof ChatStreamError) throw err;
+    if (err instanceof Error && err.message === 'Not authenticated') throw err;
+    if (options?.signal?.aborted) throw err;
+    return { action: 'proceed', runId: '', reason: 'client_fail_open', ms: 0 };
+  }
+};
+
 /**
  * Token-streaming chat (SSE). Same persistence as GraphQL `ask`; updates UI via `onDelta`.
  */
@@ -182,6 +314,8 @@ export const sendChatMessageStream = async (
     signal?: AbortSignal;
     onEvent?: (event: ReadingStreamEvent) => void;
     clarify?: boolean;
+    /** Optional non-blocking inline clarify context (docs/reading-engine/98). */
+    clarifyContext?: ClarifyClientContext;
     /** Answer one part of a multi-part question (after a `next` event); `parts` are the ones still to come after it. */
     focus?: { subject: string; parts: string[] };
     /** Where the question is asked (prashna chart); omitted means the server uses the birth place. */
@@ -200,6 +334,7 @@ export const sendChatMessageStream = async (
       ...(options?.card && !chatId ? {} : { chatId: chatId ?? null }),
       // a card's first question goes through the clarifier, pre-filled from the card (server docs/reading-engine/85)
       ...(options?.clarify ? { clarify: true } : {}),
+      ...(options?.clarifyContext ? { clarifyContext: options.clarifyContext } : {}),
       ...(options?.focus && !options?.card ? { focus: options.focus.subject, parts: options.focus.parts } : {}),
       ...(options?.card ? { card: options.card } : {}),
       ...(options?.turnId ? { turnId: options.turnId } : {}),
@@ -219,12 +354,20 @@ export const confirmClarifyStream = async (
     signal?: AbortSignal;
     onEvent?: (event: ReadingStreamEvent) => void;
     edits?: { horizon?: string; bucket?: string };
+    /** Skip remaining legacy clarify turns and stream immediately with defaults. */
+    skip?: boolean;
     location?: QuestionLocationFields | null;
   }
 ): Promise<StreamResult> => {
   return postChatSse(
     chatApiUrl('/api/chat/confirm-stream'),
-    { runId, chatId: chatId ?? null, ...(options?.edits ? { edits: options.edits } : {}), ...locationFields(options?.location) },
+    {
+      runId,
+      chatId: chatId ?? null,
+      ...(options?.edits ? { edits: options.edits } : {}),
+      ...(options?.skip ? { skip: true } : {}),
+      ...locationFields(options?.location),
+    },
     onDelta,
     options
   );
