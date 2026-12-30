@@ -98,6 +98,78 @@ describe('reviewClarifyQuestion & clarifyContext / skip wiring', () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toMatchObject({
       runId: 'r2',
       skip: true,
+      skipAll: true,
+    });
+  });
+
+  it('preserves v2 suggest and proceed fields from reviewClarifyQuestion', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        action: 'suggest',
+        runId: 'rev-v2',
+        suggestion: 'Fallback text',
+        reflection: 'You are asking about both career and property timing.',
+        confirmPrompt: 'Confirm to answer both now, or tap a detail.',
+        questionType: 'compound',
+        questionSubtype: 'career_property',
+        flowRoute: 'compound_reading',
+        decomposedQuestions: [
+          { id: 'dq1', text: 'When will my job change?', bucket: 'career_job', timeDirection: 'future' },
+          { id: 'dq2', text: 'When can I buy property?', bucket: 'property_vehicles', timeDirection: 'future' },
+        ],
+        questions: [
+          {
+            id: 'q1',
+            slot: 'horizon',
+            question: 'Which timeframe should we scan?',
+            purpose: 'Scopes the dasha windows.',
+            chips: [{ label: 'Next 12 months', append: 'next 12 months', slot: 'horizon', value: '12m' }],
+          },
+        ],
+        chips: [],
+      }),
+    });
+
+    const suggest = await reviewClarifyQuestion('When will my job change and when can I buy property?');
+    expect(suggest).toMatchObject({
+      action: 'suggest',
+      runId: 'rev-v2',
+      reflection: 'You are asking about both career and property timing.',
+      confirmPrompt: 'Confirm to answer both now, or tap a detail.',
+      questionType: 'compound',
+      questionSubtype: 'career_property',
+      flowRoute: 'compound_reading',
+    });
+    if (suggest.action === 'suggest') {
+      expect(suggest.decomposedQuestions).toHaveLength(2);
+      expect(suggest.questions).toHaveLength(1);
+    }
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        action: 'proceed',
+        runId: 'rev-fast',
+        urgency: 'high',
+        ackLine: "Got it — I'll get this answered right away.",
+        questionType: 'decision_urgent',
+        questionSubtype: 'offer',
+        flowRoute: 'direct_reading',
+      }),
+    });
+
+    const proceed = await reviewClarifyQuestion('Should I sign this offer today?');
+    expect(proceed).toMatchObject({
+      action: 'proceed',
+      runId: 'rev-fast',
+      urgency: 'high',
+      ackLine: "Got it — I'll get this answered right away.",
+      questionType: 'decision_urgent',
+      questionSubtype: 'offer',
+      flowRoute: 'direct_reading',
     });
   });
 });

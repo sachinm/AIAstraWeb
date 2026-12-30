@@ -12,7 +12,10 @@ export interface ClarifyBannerProps {
   onApply: () => void;
   onIgnore: () => void;
   onSafetyAnswer: (value: string) => void;
+  onOptOutSession?: () => void;
 }
+
+const DEFAULT_CONFIRM_PROMPT = 'Confirm to get your answer right away, or tap any optional detail below.';
 
 /**
  * Non-blocking, dismissible helper `<div>` rendered directly above the prompt `<textarea>`
@@ -28,6 +31,7 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
   onApply,
   onIgnore,
   onSafetyAnswer,
+  onOptOutSession,
 }) => {
   useEffect(() => {
     if (banner.kind !== 'suggest' || busy) return;
@@ -76,7 +80,18 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
     );
   }
 
-  const canApply = selectedChips.length > 0 || hasEditedDraft;
+  const decomposed = banner.decomposedQuestions ?? [];
+  const isCompound = decomposed.length >= 2;
+  const questions = (banner.questions ?? []).slice(0, 3);
+  const hasQuestions = questions.length > 0;
+  const hasSelectionOrEdit = selectedChips.length > 0 || hasEditedDraft;
+  const canApply = hasSelectionOrEdit || isCompound;
+  const ignoreLabel = questions.length >= 2 ? 'Skip all & answer now' : 'Ignore & ask now';
+  const applyLabel = hasSelectionOrEdit
+    ? 'Answer with details'
+    : isCompound
+      ? 'Confirm & answer all'
+      : 'Answer with details';
   const isChipSelected = (chip: ClarifyBannerChip) =>
     selectedChips.some((c) => c.slot === chip.slot && c.value === chip.value);
 
@@ -94,7 +109,10 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
               Quick tip before we read
             </p>
             <p data-test-id="clarify-banner-suggestion" className="mt-0.5 text-sm text-slate-100 leading-snug">
-              {banner.suggestion}
+              {banner.reflection || banner.suggestion}
+            </p>
+            <p data-test-id="clarify-confirm-prompt" className="mt-0.5 text-xs text-slate-300/90 leading-snug">
+              {banner.confirmPrompt || DEFAULT_CONFIRM_PROMPT}
             </p>
           </div>
         </div>
@@ -110,35 +128,112 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
         </button>
       </div>
 
-      {banner.chips.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Optional quick details">
-          {banner.chips.map((chip) => {
-            const pressed = isChipSelected(chip);
-            return (
-              <button
-                key={`${chip.slot}-${chip.value}`}
-                type="button"
-                data-test-id="clarify-banner-chip"
-                aria-pressed={pressed}
-                disabled={busy}
-                onClick={() => onToggleChip(chip)}
-                className={`min-h-[32px] max-sm:min-h-[44px] rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50 ${
-                  pressed
-                    ? 'border-amber-300 bg-amber-400/25 text-amber-50'
-                    : 'border-white/20 bg-white/5 text-slate-200 hover:border-amber-300/50 hover:bg-amber-300/10'
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
+      {isCompound && (
+        <div
+          data-test-id="clarify-decomposed-list"
+          className="mt-2.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2"
+        >
+          <p className="text-xs font-medium text-amber-200/95">
+            We spotted {decomposed.length} separate questions in your prompt — we&apos;ll address all of them:
+          </p>
+          <ol role="list" className="mt-1.5 list-none space-y-1 text-xs text-slate-200">
+            {decomposed.map((dq, idx) => (
+              <li key={dq.id || idx} className="leading-snug">
+                <span className="mr-1 font-semibold text-amber-300/90">{idx + 1}.</span>
+                {dq.text}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
 
+      {hasQuestions ? (
+        <div className="mt-2.5 space-y-2">
+          {questions.map((q) => (
+            <div
+              key={q.id}
+              data-test-id="clarify-purpose-question"
+              className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2"
+            >
+              <p className="text-xs font-medium text-slate-100 leading-snug">{q.question}</p>
+              <p
+                data-test-id="clarify-question-purpose"
+                className="mt-0.5 text-[11px] text-slate-400 leading-snug"
+              >
+                Why: {q.purpose}
+              </p>
+              {q.chips.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label={q.question}>
+                  {q.chips.map((chip) => {
+                    const pressed = isChipSelected(chip);
+                    return (
+                      <button
+                        key={`${q.id}-${chip.slot}-${chip.value}`}
+                        type="button"
+                        data-test-id="clarify-banner-chip"
+                        aria-pressed={pressed}
+                        disabled={busy}
+                        onClick={() => onToggleChip(chip)}
+                        className={`min-h-[32px] max-sm:min-h-[44px] rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50 ${
+                          pressed
+                            ? 'border-amber-300 bg-amber-400/25 text-amber-50'
+                            : 'border-white/20 bg-white/5 text-slate-200 hover:border-amber-300/50 hover:bg-amber-300/10'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        banner.chips.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Optional quick details">
+            {banner.chips.map((chip) => {
+              const pressed = isChipSelected(chip);
+              return (
+                <button
+                  key={`${chip.slot}-${chip.value}`}
+                  type="button"
+                  data-test-id="clarify-banner-chip"
+                  aria-pressed={pressed}
+                  disabled={busy}
+                  onClick={() => onToggleChip(chip)}
+                  className={`min-h-[32px] max-sm:min-h-[44px] rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50 ${
+                    pressed
+                      ? 'border-amber-300 bg-amber-400/25 text-amber-50'
+                      : 'border-white/20 bg-white/5 text-slate-200 hover:border-amber-300/50 hover:bg-amber-300/10'
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        )
+      )}
+
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-400">
-          Pick an option, add detail below, or skip straight to your reading.
-        </p>
+        <div className="min-w-0">
+          {onOptOutSession ? (
+            <button
+              type="button"
+              data-test-id="clarify-session-opt-out"
+              disabled={busy}
+              onClick={onOptOutSession}
+              className="min-h-[28px] max-sm:min-h-[44px] text-left text-[11px] text-slate-400 underline underline-offset-2 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50 transition-colors"
+            >
+              Don&apos;t ask clarifying questions in this chat
+            </button>
+          ) : (
+            <p className="text-xs text-slate-400">
+              Pick an option, add detail below, or skip straight to your reading.
+            </p>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
@@ -151,7 +246,7 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
                 : 'bg-amber-500/90 text-slate-950 hover:bg-amber-400'
             }`}
           >
-            Ignore &amp; ask now
+            {ignoreLabel}
           </button>
           <button
             type="button"
@@ -160,7 +255,7 @@ const ClarifyBanner: React.FC<ClarifyBannerProps> = ({
             onClick={onApply}
             className="min-h-[32px] max-sm:min-h-[44px] rounded-lg bg-gradient-to-r from-purple-600 to-pink-600 px-3 py-1.5 text-xs font-medium text-white hover:from-purple-500 hover:to-pink-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-300 disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
           >
-            Ask with details
+            {applyLabel}
           </button>
         </div>
       </div>
