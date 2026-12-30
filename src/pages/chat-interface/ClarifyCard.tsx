@@ -101,7 +101,7 @@ const ClarifyCard: React.FC<ClarifyCardProps> = ({ view, busy = false, onChip, o
             data-test-id="clarify-skip"
             disabled={busy}
             onClick={onSkip}
-            className="text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50"
+            className="min-h-[24px] max-sm:min-h-[44px] text-xs text-slate-400 underline underline-offset-2 hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50"
           >
             Skip &amp; ask as is
           </button>

@@ -1,7 +1,18 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ClarifyCard from './ClarifyCard';
-import { browserTimeZone, clarifyPlaceholder, isNearBottom, loadSidebarPrefs, LOCATION_CRITERION, saveSidebarPrefs, shouldSendOnKey, SUBJECT_CHIPS, toClarifyView } from './readingUi';
+import {
+  browserTimeZone,
+  clarifyPlaceholder,
+  isNearBottom,
+  loadSidebarPrefs,
+  LOCATION_CRITERION,
+  saveSidebarPrefs,
+  shouldSendOnKey,
+  SUBJECT_CHIPS,
+  toClarifyView,
+  type ClarifyBannerState,
+} from './readingUi';
 
 describe('Enter to send', () => {
   it('Enter sends; Shift+Enter and IME composition do not', () => {
@@ -144,5 +155,37 @@ describe('location helpers', () => {
     });
     expect(browserTimeZone()).toBeUndefined();
     spy.mockRestore();
+  });
+});
+
+describe('ClarifyBannerState v2 contract', () => {
+  it('supports therapist reflection, decomposed questions, and purpose questions alongside legacy chips', () => {
+    const state: ClarifyBannerState = {
+      kind: 'suggest',
+      runId: 'rev-1',
+      originalQuestion: 'Will I switch jobs and buy a house?',
+      suggestion: 'Optional details below.',
+      reflection: 'You are weighing two major moves together.',
+      confirmPrompt: 'Confirm to answer both now, or tap a detail.',
+      questionType: 'compound',
+      questionSubtype: 'career_property',
+      flowRoute: 'compound_reading',
+      decomposedQuestions: [
+        { id: 'dq1', text: 'Will I switch jobs?', bucket: 'career_job', timeDirection: 'future' },
+        { id: 'dq2', text: 'Will I buy a house?', bucket: 'property_vehicles', timeDirection: 'future' },
+      ],
+      questions: [
+        {
+          id: 'q1',
+          slot: 'horizon',
+          question: 'Which timeframe matters most?',
+          purpose: 'Focuses dasha windows.',
+          chips: [{ label: 'Next 12 months', append: 'next 12 months', slot: 'horizon', value: '12m' }],
+        },
+      ],
+      chips: [],
+    };
+    expect(state.decomposedQuestions).toHaveLength(2);
+    expect(state.questions?.[0]?.purpose).toBe('Focuses dasha windows.');
   });
 });
