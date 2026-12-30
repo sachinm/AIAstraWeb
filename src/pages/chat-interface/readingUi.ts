@@ -1,6 +1,7 @@
 /**
  * Small, testable pieces of the reading chat UI (docs/product/chat-interface-review.md §3).
  */
+import type { ClarifyBannerChip, ClarifyPurposeQuestion, DecomposedSubQuestion } from '../UserData';
 
 /** Enter sends; Shift+Enter inserts a newline; IME composition never sends. */
 export function shouldSendOnKey(e: { key: string; shiftKey?: boolean; isComposing?: boolean; nativeEvent?: { isComposing?: boolean } }): boolean {
@@ -42,12 +43,14 @@ export type ClarifyBannerState =
       runId: string;
       originalQuestion: string;
       suggestion: string;
-      chips: Array<{
-        label: string;
-        append: string;
-        slot: 'horizon' | 'bucket' | 'sub_bucket' | 'sibling' | 'subject_person' | 'context';
-        value: string;
-      }>;
+      chips: ClarifyBannerChip[];
+      reflection?: string;
+      confirmPrompt?: string;
+      decomposedQuestions?: DecomposedSubQuestion[];
+      questions?: ClarifyPurposeQuestion[];
+      questionType?: string;
+      questionSubtype?: string;
+      flowRoute?: string;
     }
   | {
       kind: 'safety_gate';

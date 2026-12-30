@@ -92,6 +92,13 @@ export interface ChatMainAreaProps {
   onBannerApply?: () => void;
   onBannerIgnore?: () => void;
   onBannerSafetyAnswer?: (value: string) => void;
+  onBannerOptOutSession?: () => void;
+  /** True when the user opted out of clarifying tips for this chat thread. */
+  clarifySessionOptOut?: boolean;
+  /** Re-enable clarifying tips for this chat thread. */
+  onRestoreClarifyTips?: () => void;
+  /** Brief calm reassurance shown while a high-urgency reading streams (zero banner). */
+  urgencyAck?: string | null;
   /** Where readings are cast from: the browser's location this session, or the birth place (server docs 28 §4). */
   questionLocationStatus?: QuestionLocationStatus;
   /** Ask the browser for location again. */
@@ -131,6 +138,10 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
   onBannerApply,
   onBannerIgnore,
   onBannerSafetyAnswer,
+  onBannerOptOutSession,
+  clarifySessionOptOut = false,
+  onRestoreClarifyTips,
+  urgencyAck = null,
   questionLocationStatus,
   onChangeQuestionLocation,
   rightPanel,
@@ -414,7 +425,33 @@ const ChatMainArea: React.FC<ChatMainAreaProps> = ({
             onApply={onBannerApply}
             onIgnore={onBannerIgnore}
             onSafetyAnswer={onBannerSafetyAnswer}
+            onOptOutSession={onBannerOptOutSession}
           />
+        )}
+        {urgencyAck && !clarifyBanner && (
+          <p
+            role="status"
+            aria-live="polite"
+            data-test-id="clarify-urgency-ack"
+            className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-amber-300/25 bg-amber-400/10 px-3 py-1.5 text-xs text-amber-100"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+            <span>{urgencyAck}</span>
+          </p>
+        )}
+        {clarifySessionOptOut && !clarifyBanner && onRestoreClarifyTips && (
+          <div className="mb-1.5 flex items-center">
+            <button
+              type="button"
+              data-test-id="clarify-opt-out-pill"
+              onClick={onRestoreClarifyTips}
+              className="inline-flex min-h-[28px] max-sm:min-h-[44px] items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-slate-300 hover:border-amber-300/40 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 transition-colors"
+            >
+              <span>Clarify tips off</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-amber-300 underline underline-offset-2">Turn on</span>
+            </button>
+          </div>
         )}
         {!clarifyBanner && (
           <details

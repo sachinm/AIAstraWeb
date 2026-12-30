@@ -89,6 +89,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
   const [reviewBusy, setReviewBusy] = useState(false);
   const [pendingBanner, setPendingBanner] = useState<ClarifyBannerState | null>(null);
   const [selectedBannerChips, setSelectedBannerChips] = useState<ClarifyBannerChip[]>([]);
+  const [clarifySessionOptOut, setClarifySessionOptOut] = useState(false);
+  const [urgencyAck, setUrgencyAck] = useState<string | null>(null);
   const reviewInFlightRef = useRef(false);
   useEffect(() => {
     saveSidebarPrefs({ leftOpen: isSidebarOpen, rightOpen: isRightSidebarOpen });
@@ -530,40 +532,79 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
       if (mountedRef.current) {
         setStreamingMessageId(null);
         setIsTyping(false);
+        setUrgencyAck(null);
       }
     }
     // the other parts of the question, one after another (only after this answer's stream has fully closed)
     if (continueFrom) await continueParts(trimmed, continueFrom.parts, continueFrom.chatId);
   };
 
-  const handleToggleBannerChip = useCallback((chip: ClarifyBannerChip) => {
-    setSelectedBannerChips((prev) => {
-      const exists = prev.some((c) => c.slot === chip.slot && c.value === chip.value);
-      if (exists) return prev.filter((c) => !(c.slot === chip.slot && c.value === chip.value));
-      // Replace same-slot chip so e.g. picking "Past 2 years" swaps out "Next 6 months" cleanly
-      return [...prev.filter((c) => c.slot !== chip.slot), chip];
-    });
-  }, []);
+  const handleToggleBannerChip = useCallback(
+    (chip: ClarifyBannerChip) => {
+      setSelectedBannerChips((prev) => {
+        const exists = prev.some((c) => c.slot === chip.slot && c.value === chip.value);
+        if (exists) return prev.filter((c) => !(c.slot === chip.slot && c.value === chip.value));
+        // When purpose-explicit questions are present, allow 1 chip per question without clobbering sibling questions
+        if (pendingBanner?.kind === 'suggest' && pendingBanner.questions?.length) {
+          const owner = pendingBanner.questions.find((q) =>
+            q.chips.some((qc) => qc.slot === chip.slot && qc.value === chip.value)
+          );
+          if (owner) {
+            return [
+              ...prev.filter(
+                (c) => !owner.chips.some((qc) => qc.slot === c.slot && qc.value === c.value)
+              ),
+              chip,
+            ];
+          }
+        }
+        // Replace same-slot chip so e.g. picking "Past 2 years" swaps out "Next 6 months" cleanly
+        return [...prev.filter((c) => c.slot !== chip.slot), chip];
+      });
+    },
+    [pendingBanner]
+  );
 
-  /** "Ignore & ask now": dismiss banner and stream the original question unchanged. */
+  /** "Ignore & ask now" / "Skip all & answer now": dismiss banner and skip the entire set immediately. */
   const handleBannerIgnore = useCallback(() => {
     if (!pendingBanner || pendingBanner.kind !== 'suggest') return;
-    const { runId, originalQuestion } = pendingBanner;
+    const {
+      runId,
+      originalQuestion,
+      questionType,
+      questionSubtype,
+      flowRoute,
+      decomposedQuestions,
+    } = pendingBanner;
     setPendingBanner(null);
     setSelectedBannerChips([]);
+    setUrgencyAck(null);
     void executeReading(originalQuestion, {
       clarifyContext: {
         ...(runId ? { runId } : {}),
         dismissed: true,
+        skipAll: true,
         originalQuestion,
+        ...(questionType ? { questionType } : {}),
+        ...(questionSubtype ? { questionSubtype } : {}),
+        ...(flowRoute ? { flowRoute } : {}),
+        ...(decomposedQuestions?.length ? { decomposedQuestions } : {}),
       },
     });
   }, [pendingBanner]);
 
-  /** "Ask with details": keep original question primary and send selected chips + any extra typed detail. */
+  /** "Answer with details" / "Confirm & answer all": keep original question primary and send selected chips + extra detail. */
   const handleBannerApply = useCallback(() => {
     if (!pendingBanner || pendingBanner.kind !== 'suggest') return;
-    const { runId, originalQuestion } = pendingBanner;
+    const {
+      runId,
+      originalQuestion,
+      questionType,
+      questionSubtype,
+      flowRoute,
+      decomposedQuestions,
+      questions,
+    } = pendingBanner;
     const chips = selectedBannerChips;
     const currentDraft = inputText.trim();
     const origTrimmed = originalQuestion.trim();
@@ -576,8 +617,29 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
         addedContextText = currentDraft;
       }
     }
+    const answeredQuestions =
+      questions && questions.length > 0 && chips.length > 0
+        ? questions
+            .map((q) => {
+              const matched = chips.find((sel) =>
+                q.chips.some((qc) => qc.slot === sel.slot && qc.value === sel.value)
+              );
+              if (!matched) return null;
+              return {
+                id: q.id,
+                slot: matched.slot,
+                question: q.question,
+                answer: matched.label,
+              };
+            })
+            .filter(
+              (item): item is { id: string; slot: string; question: string; answer: string } =>
+                item !== null
+            )
+        : [];
     setPendingBanner(null);
     setSelectedBannerChips([]);
+    setUrgencyAck(null);
     void executeReading(origTrimmed, {
       clarifyContext: {
         ...(runId ? { runId } : {}),
@@ -587,9 +649,33 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
         ...(chips.length
           ? { selectedChips: chips.map((c) => ({ slot: c.slot, label: c.label, value: c.value })) }
           : {}),
+        ...(questionType ? { questionType } : {}),
+        ...(questionSubtype ? { questionSubtype } : {}),
+        ...(flowRoute ? { flowRoute } : {}),
+        ...(decomposedQuestions?.length ? { decomposedQuestions } : {}),
+        ...(answeredQuestions.length ? { answeredQuestions } : {}),
       },
     });
   }, [pendingBanner, selectedBannerChips, inputText]);
+
+  /** "Don't ask clarifying questions in this chat": opt out for this session and answer immediately. */
+  const handleOptOutSession = useCallback(() => {
+    setClarifySessionOptOut(true);
+    if (!pendingBanner || pendingBanner.kind !== 'suggest') return;
+    const { runId, originalQuestion } = pendingBanner;
+    setPendingBanner(null);
+    setSelectedBannerChips([]);
+    setUrgencyAck(null);
+    void executeReading(originalQuestion, {
+      clarifyContext: {
+        ...(runId ? { runId } : {}),
+        dismissed: true,
+        skipAll: true,
+        sessionOptOut: true,
+        originalQuestion,
+      },
+    });
+  }, [pendingBanner]);
 
   /** Non-dismissible `child_age` safety gate inside the inline banner. */
   const handleBannerSafetyAnswer = useCallback(async (value: string) => {
@@ -637,15 +723,28 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
     if (pendingBanner) {
       if (pendingBanner.kind === 'safety_gate') return;
       const hasEdits = inputText.trim() !== pendingBanner.originalQuestion.trim();
-      if (selectedBannerChips.length > 0 || hasEdits) handleBannerApply();
+      const isCompound = (pendingBanner.decomposedQuestions?.length ?? 0) >= 2;
+      if (selectedBannerChips.length > 0 || hasEdits || isCompound) handleBannerApply();
       else handleBannerIgnore();
       return;
     }
     const trimmed = inputText.trim();
     if (!trimmed || reviewInFlightRef.current) return;
+    setUrgencyAck(null);
 
     // Non-blocking inline Clarify review (docs/reading-engine/98)
     if (isChatStreamEnabled() && isClarifyEnabled() && !focus) {
+      if (clarifySessionOptOut) {
+        await executeReading(trimmed, {
+          clarifyContext: {
+            dismissed: true,
+            skipAll: true,
+            sessionOptOut: true,
+            originalQuestion: trimmed,
+          },
+        });
+        return;
+      }
       reviewInFlightRef.current = true;
       setReviewBusy(true);
       try {
@@ -680,11 +779,19 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
             originalQuestion: trimmed,
             suggestion: review.suggestion,
             chips: review.chips,
+            ...(review.reflection ? { reflection: review.reflection } : {}),
+            ...(review.confirmPrompt ? { confirmPrompt: review.confirmPrompt } : {}),
+            ...(review.decomposedQuestions?.length ? { decomposedQuestions: review.decomposedQuestions } : {}),
+            ...(review.questions?.length ? { questions: review.questions } : {}),
+            ...(review.questionType ? { questionType: review.questionType } : {}),
+            ...(review.questionSubtype ? { questionSubtype: review.questionSubtype } : {}),
+            ...(review.flowRoute ? { flowRoute: review.flowRoute } : {}),
           });
           setSelectedBannerChips([]);
           return;
         }
         // `proceed`: immediately stream without showing any banner
+        if (review.ackLine) setUrgencyAck(review.ackLine);
         setReviewBusy(false);
         reviewInFlightRef.current = false;
         await executeReading(trimmed, {
@@ -692,6 +799,11 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
             ...(review.runId ? { runId: review.runId } : {}),
             dismissed: false,
             originalQuestion: trimmed,
+            ...(review.urgency ? { urgency: review.urgency } : {}),
+            ...(review.questionType ? { questionType: review.questionType } : {}),
+            ...(review.questionSubtype ? { questionSubtype: review.questionSubtype } : {}),
+            ...(review.flowRoute ? { flowRoute: review.flowRoute } : {}),
+            ...(review.decomposedQuestions?.length ? { decomposedQuestions: review.decomposedQuestions } : {}),
           },
         });
         return;
@@ -825,6 +937,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
   const handleNewChat = async () => {
     setPendingBanner(null);
     setSelectedBannerChips([]);
+    setClarifySessionOptOut(false);
+    setUrgencyAck(null);
     try {
       const { id } = await createChat(category);
       const newChat: SidebarChatRow = {
@@ -885,6 +999,8 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
     if (chatId !== activeChat) {
       setPendingBanner(null);
       setSelectedBannerChips([]);
+      setClarifySessionOptOut(false);
+      setUrgencyAck(null);
       setActiveChat(chatId);
       void loadChatHistory(chatId);
     }
@@ -1032,6 +1148,10 @@ const ChatSection: React.FC<ChatSectionProps> = ({ user: _user, activeChatId, ca
         onBannerApply={handleBannerApply}
         onBannerIgnore={handleBannerIgnore}
         onBannerSafetyAnswer={(value) => void handleBannerSafetyAnswer(value)}
+        onBannerOptOutSession={handleOptOutSession}
+        clarifySessionOptOut={clarifySessionOptOut}
+        onRestoreClarifyTips={() => setClarifySessionOptOut(false)}
+        urgencyAck={urgencyAck}
         questionLocationStatus={questionLocationStatus}
         onChangeQuestionLocation={() => void reaskLocation()}
         placeholder={placeholder}

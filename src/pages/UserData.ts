@@ -181,14 +181,41 @@ export interface ClarifyBannerChip {
   value: string;
 }
 
+/** One sub-question detected when a user asks a compound/multi-part prompt. */
+export interface DecomposedSubQuestion {
+  id: string;
+  text: string;
+  bucket?: string;
+  questionType?: string;
+  flowRoute?: string;
+  timeDirection?: 'past' | 'present' | 'future' | 'life' | 'unspecified';
+}
+
+/** One purpose-explicit clarifying question rendered together in ClarifyBanner (1..3 at once). */
+export interface ClarifyPurposeQuestion {
+  id: string;
+  slot: ClarifyBannerChip['slot'];
+  question: string;
+  purpose: string;
+  chips: ClarifyBannerChip[];
+}
+
 /** Optional secondary context sent with `POST /api/chat/ask-stream` after the inline banner. */
 export interface ClarifyClientContext {
   runId?: string;
   dismissed?: boolean;
+  skipAll?: boolean;
   originalQuestion?: string;
   addedContextText?: string;
   selectedChips?: Array<{ slot: string; label: string; value: string }>;
   childAge?: 'adult' | 'minor';
+  urgency?: 'normal' | 'high';
+  questionType?: string;
+  questionSubtype?: string;
+  flowRoute?: string;
+  decomposedQuestions?: DecomposedSubQuestion[];
+  answeredQuestions?: Array<{ id: string; slot: string; question: string; answer: string }>;
+  sessionOptOut?: boolean;
 }
 
 export type ClarifyReviewResult =
@@ -196,6 +223,12 @@ export type ClarifyReviewResult =
       action: 'proceed';
       runId: string;
       reason?: string;
+      urgency?: 'normal' | 'high';
+      ackLine?: string;
+      questionType?: string;
+      questionSubtype?: string;
+      flowRoute?: string;
+      decomposedQuestions?: DecomposedSubQuestion[];
       detected?: {
         bucket: string;
         timeDirection: 'past' | 'present' | 'future' | 'mixed' | 'unspecified';
@@ -209,6 +242,13 @@ export type ClarifyReviewResult =
       reason?: string;
       suggestion: string;
       chips: ClarifyBannerChip[];
+      reflection?: string;
+      confirmPrompt?: string;
+      decomposedQuestions?: DecomposedSubQuestion[];
+      questions?: ClarifyPurposeQuestion[];
+      questionType?: string;
+      questionSubtype?: string;
+      flowRoute?: string;
       detected?: {
         bucket: string;
         timeDirection: 'past' | 'present' | 'future' | 'mixed' | 'unspecified';
@@ -230,6 +270,29 @@ export type ClarifyReviewResult =
       reply: string;
       ms?: number;
     };
+
+type RawClarifyReviewResponse = {
+  action?: string;
+  runId?: string;
+  reason?: string;
+  suggestion?: string;
+  reflection?: string;
+  confirmPrompt?: string;
+  chips?: unknown;
+  decomposedQuestions?: DecomposedSubQuestion[];
+  questions?: ClarifyPurposeQuestion[];
+  urgency?: 'normal' | 'high';
+  ackLine?: string;
+  questionType?: string;
+  questionSubtype?: string;
+  flowRoute?: string;
+  detected?: Extract<ClarifyReviewResult, { action: 'proceed' }>['detected'];
+  criterion?: string;
+  question?: string;
+  category?: string;
+  reply?: string;
+  ms?: number;
+};
 
 /**
  * Non-blocking single-turn clarify review (`POST /api/chat/clarify-review`).
@@ -263,7 +326,7 @@ export const reviewClarifyQuestion = async (
     if (!res.ok) {
       return { action: 'proceed', runId: '', reason: `http_${res.status}_fail_open`, ms: 0 };
     }
-    const data = (await res.json()) as Partial<ClarifyReviewResult>;
+    const data = (await res.json()) as RawClarifyReviewResponse;
     if (data.action === 'declined' && typeof data.reply === 'string') {
       return { action: 'declined', category: data.category, reply: data.reply, ms: data.ms };
     }
@@ -273,17 +336,30 @@ export const reviewClarifyQuestion = async (
         runId: data.runId,
         criterion: 'child_age',
         question: data.question,
-        chips: Array.isArray(data.chips) ? data.chips : [],
+        chips: Array.isArray(data.chips) ? (data.chips as Array<{ label: string; value: string }>) : [],
         ms: data.ms,
       };
     }
-    if (data.action === 'suggest' && typeof data.runId === 'string' && typeof data.suggestion === 'string') {
+    const suggestText =
+      typeof data.suggestion === 'string'
+        ? data.suggestion
+        : typeof data.reflection === 'string'
+          ? data.reflection
+          : undefined;
+    if (data.action === 'suggest' && typeof data.runId === 'string' && typeof suggestText === 'string') {
       return {
         action: 'suggest',
         runId: data.runId,
         reason: data.reason,
-        suggestion: data.suggestion,
-        chips: Array.isArray(data.chips) ? data.chips : [],
+        suggestion: suggestText,
+        chips: Array.isArray(data.chips) ? (data.chips as ClarifyBannerChip[]) : [],
+        ...(typeof data.reflection === 'string' ? { reflection: data.reflection } : {}),
+        ...(typeof data.confirmPrompt === 'string' ? { confirmPrompt: data.confirmPrompt } : {}),
+        ...(Array.isArray(data.decomposedQuestions) ? { decomposedQuestions: data.decomposedQuestions } : {}),
+        ...(Array.isArray(data.questions) ? { questions: data.questions } : {}),
+        ...(typeof data.questionType === 'string' ? { questionType: data.questionType } : {}),
+        ...(typeof data.questionSubtype === 'string' ? { questionSubtype: data.questionSubtype } : {}),
+        ...(typeof data.flowRoute === 'string' ? { flowRoute: data.flowRoute } : {}),
         detected: data.detected,
         ms: data.ms,
       };
@@ -292,6 +368,12 @@ export const reviewClarifyQuestion = async (
       action: 'proceed',
       runId: typeof data.runId === 'string' ? data.runId : '',
       reason: data.reason,
+      ...(data.urgency === 'normal' || data.urgency === 'high' ? { urgency: data.urgency } : {}),
+      ...(typeof data.ackLine === 'string' ? { ackLine: data.ackLine } : {}),
+      ...(typeof data.questionType === 'string' ? { questionType: data.questionType } : {}),
+      ...(typeof data.questionSubtype === 'string' ? { questionSubtype: data.questionSubtype } : {}),
+      ...(typeof data.flowRoute === 'string' ? { flowRoute: data.flowRoute } : {}),
+      ...(Array.isArray(data.decomposedQuestions) ? { decomposedQuestions: data.decomposedQuestions } : {}),
       detected: data.detected,
       ms: data.ms,
     };
@@ -365,7 +447,7 @@ export const confirmClarifyStream = async (
       runId,
       chatId: chatId ?? null,
       ...(options?.edits ? { edits: options.edits } : {}),
-      ...(options?.skip ? { skip: true } : {}),
+      ...(options?.skip ? { skip: true, skipAll: true } : {}),
       ...locationFields(options?.location),
     },
     onDelta,

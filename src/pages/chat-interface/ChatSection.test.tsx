@@ -326,7 +326,7 @@ describe('ChatSection non-blocking clarify banner & tips', () => {
     expect(UserData.reviewClarifyQuestion).toHaveBeenCalledTimes(1);
     expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
       clarify: false,
-      clarifyContext: { runId: 'rev-2', dismissed: true, originalQuestion: 'What does my future look like?' },
+      clarifyContext: { runId: 'rev-2', dismissed: true, skipAll: true, originalQuestion: 'What does my future look like?' },
     });
   });
 
@@ -352,7 +352,7 @@ describe('ChatSection non-blocking clarify banner & tips', () => {
     await screen.findByText(/Quick tip before we read/i);
     await user.click(screen.getByRole('button', { name: 'Past 2 years' }));
     await user.type(input, ' especially after my 2024 reorg');
-    await user.click(screen.getByRole('button', { name: /Ask with details/i }));
+    await user.click(screen.getByRole('button', { name: /Answer with details/i }));
 
     await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
     expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![0]).toBe('Why has work felt heavy?');
@@ -383,5 +383,251 @@ describe('ChatSection non-blocking clarify banner & tips', () => {
     await user.click(screen.getByText(/How to ask for sharper readings/i));
     await user.click(screen.getByRole('button', { name: /Why was 2022/i }));
     expect(input).toHaveValue('Why was 2022 so challenging for my career?');
+  });
+
+  it('skips all purpose questions in one click with skipAll: true and dismissed: true', async () => {
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'suggest',
+      runId: 'rev-multi-skip',
+      suggestion: 'A couple quick details could sharpen this.',
+      reflection: 'You are checking both career momentum and relocation timing.',
+      chips: [],
+      questionType: 'compound',
+      flowRoute: 'compound_reading',
+      questions: [
+        {
+          id: 'q1',
+          slot: 'horizon',
+          question: 'Which timeframe matters most?',
+          purpose: 'Focuses dasha windows.',
+          chips: [{ label: 'Next 6 months', append: 'next 6 months', slot: 'horizon', value: '6m' }],
+        },
+        {
+          id: 'q2',
+          slot: 'context',
+          question: 'Are you relocating internationally?',
+          purpose: 'Checks 9th/12th-house relocation factors.',
+          chips: [{ label: 'Yes, abroad', append: 'abroad', slot: 'context', value: 'abroad' }],
+        },
+      ],
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'Should I change jobs and move soon?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    expect(await screen.findByText(/You are checking both career momentum/i)).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-test-id="clarify-purpose-question"]')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: /Skip all & answer now/i }));
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(UserData.reviewClarifyQuestion).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[data-test-id="clarify-banner"]')).toBeNull();
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarify: false,
+      clarifyContext: {
+        runId: 'rev-multi-skip',
+        dismissed: true,
+        skipAll: true,
+        originalQuestion: 'Should I change jobs and move soon?',
+        questionType: 'compound',
+        flowRoute: 'compound_reading',
+      },
+    });
+  });
+
+  it('forwards answeredQuestions and decomposedQuestions when applying chips on a v2 banner', async () => {
+    const decomposedQuestions = [
+      { id: 'dq1', text: 'Is a job switch favored?', bucket: 'career_job' },
+      { id: 'dq2', text: 'Will income rise after switching?', bucket: 'money_wealth' },
+    ];
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'suggest',
+      runId: 'rev-v2-apply',
+      suggestion: 'Optional details below.',
+      reflection: 'I hear two linked goals: changing roles and growing your income.',
+      chips: [],
+      questionType: 'compound',
+      questionSubtype: 'career_money',
+      flowRoute: 'compound_reading',
+      decomposedQuestions,
+      questions: [
+        {
+          id: 'q1',
+          slot: 'horizon',
+          question: 'Which timeframe should we scan?',
+          purpose: 'Sets the transit window.',
+          chips: [
+            { label: 'Next 6 months', append: 'over the next 6 months', slot: 'horizon', value: '6m' },
+            { label: 'Next 12 months', append: 'over the next 12 months', slot: 'horizon', value: '12m' },
+          ],
+        },
+        {
+          id: 'q2',
+          slot: 'context',
+          question: 'What is your current focus?',
+          purpose: 'Aligns 10th-house and 2nd/11th-house emphasis.',
+          chips: [
+            { label: 'Active job search', append: 'actively interviewing', slot: 'context', value: 'active_search' },
+          ],
+        },
+      ],
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'Will I switch jobs and earn more?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    expect(await screen.findByText(/I hear two linked goals/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next 12 months' }));
+    await user.click(screen.getByRole('button', { name: 'Active job search' }));
+    await user.click(screen.getByRole('button', { name: /Answer with details/i }));
+
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarifyContext: {
+        runId: 'rev-v2-apply',
+        dismissed: false,
+        originalQuestion: 'Will I switch jobs and earn more?',
+        questionType: 'compound',
+        questionSubtype: 'career_money',
+        flowRoute: 'compound_reading',
+        decomposedQuestions,
+        selectedChips: [
+          { slot: 'horizon', label: 'Next 12 months', value: '12m' },
+          { slot: 'context', label: 'Active job search', value: 'active_search' },
+        ],
+        answeredQuestions: [
+          { id: 'q1', slot: 'horizon', question: 'Which timeframe should we scan?', answer: 'Next 12 months' },
+          { id: 'q2', slot: 'context', question: 'What is your current focus?', answer: 'Active job search' },
+        ],
+      },
+    });
+  });
+
+  it('supports session opt-out from clarifying banners and restoring via the Turn on pill', async () => {
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'suggest',
+      runId: 'rev-opt',
+      suggestion: 'Adding a timeframe helps.',
+      chips: [{ label: 'Next 6 months', append: 'next 6 months', slot: 'horizon', value: '6m' }],
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'How is my career?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    await screen.findByText(/Adding a timeframe helps/i);
+    await user.click(screen.getByRole('button', { name: /Don't ask clarifying questions in this chat/i }));
+
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarifyContext: {
+        runId: 'rev-opt',
+        dismissed: true,
+        skipAll: true,
+        sessionOptOut: true,
+        originalQuestion: 'How is my career?',
+      },
+    });
+
+    // Opt-out pill appears above composer
+    const pill = document.querySelector('[data-test-id="clarify-opt-out-pill"]')!;
+    expect(pill).not.toBeNull();
+    expect(pill.textContent).toMatch(/Clarify tips off/i);
+    expect(pill.textContent).toMatch(/Turn on/i);
+
+    // Next question bypasses reviewClarifyQuestion completely
+    await user.type(input, 'What about my finances?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(2));
+    expect(UserData.reviewClarifyQuestion).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[1]![3]).toMatchObject({
+      clarifyContext: {
+        dismissed: true,
+        skipAll: true,
+        sessionOptOut: true,
+        originalQuestion: 'What about my finances?',
+      },
+    });
+
+    // Clicking the pill restores clarify tips
+    await user.click(pill);
+    expect(document.querySelector('[data-test-id="clarify-opt-out-pill"]')).toBeNull();
+
+    await user.type(input, 'What about love?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+    expect(await screen.findByText(/Adding a timeframe helps/i)).toBeInTheDocument();
+    expect(UserData.reviewClarifyQuestion).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders calm urgency ackLine while streaming high-urgency proceed response with zero banner', async () => {
+    let resolveStream!: (res: { answer: string; chatId: string }) => void;
+    vi.mocked(UserData.sendChatMessageStream).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStream = resolve;
+        })
+    );
+    vi.mocked(UserData.reviewClarifyQuestion).mockResolvedValue({
+      action: 'proceed',
+      runId: 'rev-urgent',
+      reason: 'high_urgency_fast_pass',
+      urgency: 'high',
+      ackLine: "Got it — I'll get this answered right away.",
+      questionType: 'decision_urgent',
+      flowRoute: 'direct_reading',
+    });
+
+    render(<ChatSection user={mockUser} activeChatId={null} />);
+    const input = await waitFor(() => {
+      const el = screen.getByPlaceholderText(/Ask about work, money/i);
+      expect(el).toBeEnabled();
+      return el;
+    });
+
+    const user = userEvent.setup();
+    await user.type(input, 'I have to sign an offer in 2 hours — should I accept?');
+    await user.click(screen.getByRole('button', { name: /^send$/i }));
+
+    await waitFor(() => expect(UserData.sendChatMessageStream).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[data-test-id="clarify-banner"]')).toBeNull();
+    const ack = document.querySelector('[data-test-id="clarify-urgency-ack"]');
+    expect(ack).not.toBeNull();
+    expect(ack?.textContent).toContain("Got it — I'll get this answered right away.");
+    expect(vi.mocked(UserData.sendChatMessageStream).mock.calls[0]![3]).toMatchObject({
+      clarifyContext: {
+        runId: 'rev-urgent',
+        dismissed: false,
+        urgency: 'high',
+        questionType: 'decision_urgent',
+        flowRoute: 'direct_reading',
+      },
+    });
+
+    resolveStream({ answer: 'Here is your urgent reading.', chatId: 'chat-banner' });
+    await waitFor(() => expect(screen.getByText('Here is your urgent reading.')).toBeInTheDocument());
+    expect(document.querySelector('[data-test-id="clarify-urgency-ack"]')).toBeNull();
   });
 });
